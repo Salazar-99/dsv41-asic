@@ -3,26 +3,26 @@
 version = 4
 
 [[package]]
-name = "dsv41-golden"
+name = "gc-gbox-host"
 version = "0.1.0"
 dependencies = [
- "dsv41-types",
+ "gc-types",
 ]
 
 [[package]]
-name = "dsv41-sim"
+name = "gc-golden"
 version = "0.1.0"
 dependencies = [
- "dsv41-types",
+ "gc-types",
 ]
 
 [[package]]
-name = "dsv41-types"
-version = "0.1.0"
-
-[[package]]
-name = "dsv41-usb4-host"
+name = "gc-sim"
 version = "0.1.0"
 dependencies = [
- "dsv41-types",
+ "gc-types",
 ]
+
+[[package]]
+name = "gc-types"
+version = "0.1.0"

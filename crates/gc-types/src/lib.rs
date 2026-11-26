@@ -1,14 +1,14 @@
-//! Frozen hardware types, numeric codecs (`E2M1`, `E4M3`, `E8M0`, `BF16`),
-//! BAR0 USB4/PCIe registers, and `Full-TP4` / `Sim-Tiny` geometry contracts.
-//! Mirrors `rtl/include/dsv41_pkg.sv` bit-for-bit with zero external dependencies.
+//! Frozen `gc_` hardware types, numeric codecs (`E2M1`, `E4M3`, `E8M0`, `BF16`),
+//! `gbox` BAR0 USB4/PCIe registers, and `gchip-full` / `gchip-tiny` geometry contracts.
+//! Mirrors `rtl/include/gc_pkg.sv` bit-for-bit with zero external dependencies.
 
-pub const TP_WAYS: usize = 4;
+pub const TP_WAYS: usize = 4; // 4x gchiplet dies per gchip
 pub const BLOCK_K: usize = 32;
 pub const MAX_M: usize = 16;
 pub const HC_MULT: usize = 4;
-pub const DSV41_DEV_ID_MAGIC: u32 = 0xD541_0200;
+pub const GC_DEV_ID_MAGIC: u32 = 0x6763_0100; // ASCII "gc" v1.0
 
-/// Chiplet 0 USB4 / PCIe BAR0 MMIO register byte offsets (`12-bit` AXI4-Lite space).
+/// `gchiplet 0` <-> `gbox` USB4 / PCIe BAR0 MMIO register byte offsets (`12-bit` AXI4-Lite space).
 pub mod csr {
     pub const DEV_ID_VERSION: u16 = 0x000;
     pub const CHIP_STATUS: u16 = 0x004;
@@ -28,7 +28,7 @@ pub mod csr {
     pub const THERM_MAX_DECIC: u16 = 0x050;
 }
 
-/// Desk Pod power & HBM bandwidth throttle modes (`PWR_MODE_CSR[1:0]`).
+/// `gbox` power & HBM bandwidth throttle modes (`PWR_MODE_CSR[1:0]`).
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PwrMode {
@@ -38,7 +38,7 @@ pub enum PwrMode {
     Custom = 3,
 }
 
-/// Tri-mode `FlashCore` MXU precision selector (`mxu_mode_e`).
+/// Tri-mode `gcore` MXU precision selector (`mxu_mode_e`).
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MxuMode {
@@ -63,7 +63,7 @@ pub enum FsmPhase {
     Fault = 15,
 }
 
-/// UCIe 2x2 mesh packet opcodes (`ucie_op_e`).
+/// `gchip` UCIe 2x2 mesh packet opcodes (`ucie_op_e`).
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UcieOp {
@@ -76,7 +76,7 @@ pub enum UcieOp {
     BarrierSync = 6,
 }
 
-/// Parameterized model & silicon geometry profile (`Full-TP4` vs. `Sim-Tiny`).
+/// Parameterized `gchip` (`4× gchiplet`) geometry profile (`gchip-full` vs. `gchip-tiny`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArchProfile {
     pub name: &'static str,
@@ -98,14 +98,14 @@ pub struct ArchProfile {
     pub vision_inter_dim: usize,
     pub vocab_size: usize,
     pub image_token_id: u32,
-    pub tiles_per_die: usize,
+    pub gcores_per_die: usize,
     pub engram_layers: &'static [usize],
 }
 
 impl ArchProfile {
-    pub const fn full_tp4() -> Self {
+    pub const fn gchip_full() -> Self {
         Self {
-            name: "Full-TP4",
+            name: "gchip-full",
             tp_ways: 4,
             model_dim: 5120,
             moe_inter_dim: 2304,
@@ -124,14 +124,14 @@ impl ArchProfile {
             vision_inter_dim: 2816,
             vocab_size: 129_280,
             image_token_id: 129_264,
-            tiles_per_die: 32,
+            gcores_per_die: 32,
             engram_layers: &[1, 14],
         }
     }
 
-    pub const fn sim_tiny() -> Self {
+    pub const fn gchip_tiny() -> Self {
         Self {
-            name: "Sim-Tiny",
+            name: "gchip-tiny",
             tp_ways: 4,
             model_dim: 128,
             moe_inter_dim: 128,
@@ -150,32 +150,32 @@ impl ArchProfile {
             vision_inter_dim: 128,
             vocab_size: 256,
             image_token_id: 240,
-            tiles_per_die: 2,
+            gcores_per_die: 2,
             engram_layers: &[1],
         }
     }
 
-    pub const fn inter_per_die(&self) -> usize {
+    pub const fn inter_per_gchiplet(&self) -> usize {
         self.moe_inter_dim / self.tp_ways
     }
 
-    pub const fn heads_per_die(&self) -> usize {
+    pub const fn heads_per_gchiplet(&self) -> usize {
         self.n_heads / self.tp_ways
     }
 
-    pub const fn vocab_per_die(&self) -> usize {
+    pub const fn vocab_per_gchiplet(&self) -> usize {
         self.vocab_size / self.tp_ways
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.tp_ways != TP_WAYS {
-            return Err("tp_ways must equal 4");
+            return Err("tp_ways must equal 4 (4x gchiplet per gchip)");
         }
         if self.model_dim % BLOCK_K != 0 || self.model_dim % self.tp_ways != 0 {
             return Err("model_dim must be divisible by BLOCK_K (32) and tp_ways (4)");
         }
         if self.moe_inter_dim % (self.tp_ways * BLOCK_K) != 0 {
-            return Err("moe_inter_dim must divide cleanly into TP4 BLOCK_K shards");
+            return Err("moe_inter_dim must divide cleanly into 4x gchiplet BLOCK_K shards");
         }
         if self.dspark_blk + 1 > MAX_M {
             return Err("dspark_blk + 1 exceeds MAX_M");
@@ -184,10 +184,10 @@ impl ArchProfile {
     }
 }
 
-/// 64-byte (`512-bit`) Host -> Chiplet 0 inference request descriptor (`host_req_desc_t`).
+/// 64-byte (`512-bit`) `gbox` Host -> `gchiplet 0` request descriptor (`gc_host_req_desc_t`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct HostReqDesc {
+pub struct GcHostReqDesc {
     pub seed: u64,
     pub prompt_dma_addr: u64,
     pub image_dma_addr: u64,
@@ -202,10 +202,10 @@ pub struct HostReqDesc {
     pub reserved: [u8; 16],
 }
 
-/// 64-byte (`512-bit`) Chiplet 0 -> Host accepted token batch (`host_tok_batch_t`).
+/// 64-byte (`512-bit`) `gchiplet 0` -> `gbox` Host accepted token batch (`gc_host_tok_batch_t`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct HostTokBatch {
+pub struct GcHostTokBatch {
     pub seq_id: u32,
     pub step_idx: u32,
     pub new_pos: u32,
@@ -221,14 +221,12 @@ pub struct HostTokBatch {
 
 const E2M1_MAG_LUT: [f32; 8] = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0];
 
-/// Decode 4-bit MXFP4 (`E2M1`, `[3]=sign, [2:1]=exp, [0]=man`) to `f32`.
 #[inline]
 pub fn e2m1_to_f32(nibble: u8) -> f32 {
     let mag = E2M1_MAG_LUT[(nibble & 0x7) as usize];
     if nibble & 0x8 != 0 { -mag } else { mag }
 }
 
-/// Encode `f32` to 4-bit MXFP4 (`E2M1`) using Round-to-Nearest-Even (`RNE`), clamped to `+-6.0`.
 #[inline]
 pub fn f32_to_e2m1_rne(x: f32) -> u8 {
     if x.is_nan() {
@@ -248,7 +246,6 @@ pub fn f32_to_e2m1_rne(x: f32) -> u8 {
     sign | best
 }
 
-/// Decode 8-bit OFP8 (`E4M3`) to `f32` (matches `deepseek_ultrafast_model::formats::e4m3_to_f32`).
 #[inline]
 pub fn e4m3_to_f32(b: u8) -> f32 {
     let s = if b & 0x80 != 0 { -1.0 } else { 1.0 };
@@ -264,7 +261,6 @@ pub fn e4m3_to_f32(b: u8) -> f32 {
     }
 }
 
-/// Fast bit-exact `f32 -> E4M3` RNE encoder (matches `deepseek_ultrafast_model::formats::f32_to_e4m3_fast`).
 #[inline]
 pub fn f32_to_e4m3_rne(x: f32) -> u8 {
     if x.is_nan() {
@@ -292,13 +288,11 @@ pub fn f32_to_e4m3_rne(x: f32) -> u8 {
     s | ((e as u8) << 3) | (r & 7) as u8
 }
 
-/// Decode `E8M0` unsigned power-of-2 shared block scale (`2^(b - 127)`).
 #[inline]
 pub fn e8m0_to_f32(b: u8) -> f32 {
     f32::from_bits((b as u32) << 23)
 }
 
-/// Compute `E8M0` power-of-2 block scale from `amax` and `1 / qmax` (matches `formats::round_scale_pow2`).
 #[inline]
 pub fn round_scale_e8m0(amax: f32, qmax_inv: f32) -> u8 {
     let bits = (amax.max(1e-30) * qmax_inv).to_bits();
@@ -306,13 +300,11 @@ pub fn round_scale_e8m0(amax: f32, qmax_inv: f32) -> u8 {
     (e + 127).clamp(0, 254) as u8
 }
 
-/// Convert `BF16` (`u16` bits) to `f32`.
 #[inline]
 pub fn bf16_to_f32(bits: u16) -> f32 {
     f32::from_bits((bits as u32) << 16)
 }
 
-/// Convert `f32` to `BF16` (`u16` bits) using IEEE Round-to-Nearest-Even (`RNE`).
 #[inline]
 pub fn f32_to_bf16_rne(x: f32) -> u16 {
     if x.is_nan() {
@@ -324,7 +316,6 @@ pub fn f32_to_bf16_rne(x: f32) -> u16 {
     (rounded >> 16) as u16
 }
 
-/// Verification accuracy metrics (`SPEC.md` Section 3: `cos_sim >= 0.9995`, `rel_l2 <= 0.025`).
 #[derive(Clone, Copy, Debug)]
 pub struct AccuracyReport {
     pub cosine_sim: f64,
@@ -366,16 +357,16 @@ mod tests {
 
     #[test]
     fn wire_descriptor_sizes_match_sv_512bit() {
-        assert_eq!(size_of::<HostReqDesc>(), 64);
-        assert_eq!(size_of::<HostTokBatch>(), 64);
+        assert_eq!(size_of::<GcHostReqDesc>(), 64);
+        assert_eq!(size_of::<GcHostTokBatch>(), 64);
     }
 
     #[test]
-    fn profiles_satisfy_hardware_alignment() {
-        ArchProfile::full_tp4().validate().unwrap();
-        ArchProfile::sim_tiny().validate().unwrap();
-        assert_eq!(ArchProfile::full_tp4().inter_per_die(), 576);
-        assert_eq!(ArchProfile::sim_tiny().inter_per_die(), 32);
+    fn gchip_profiles_satisfy_hardware_alignment() {
+        ArchProfile::gchip_full().validate().unwrap();
+        ArchProfile::gchip_tiny().validate().unwrap();
+        assert_eq!(ArchProfile::gchip_full().inter_per_gchiplet(), 576);
+        assert_eq!(ArchProfile::gchip_tiny().inter_per_gchiplet(), 32);
     }
 
     #[test]

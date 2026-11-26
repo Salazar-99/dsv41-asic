@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/dsv41-types",
-    "crates/dsv41-sim",
-    "crates/dsv41-golden",
-    "crates/dsv41-usb4-host",
+    "crates/gc-types",
+    "crates/gc-sim",
+    "crates/gc-golden",
+    "crates/gc-gbox-host",
 ]
 
 [workspace.package]

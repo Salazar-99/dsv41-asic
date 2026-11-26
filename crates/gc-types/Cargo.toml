@@ -1,0 +1,6 @@
+[package]
+name = "gc-types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Frozen numeric codecs, gcore/gchiplet/gchip/gbox profiles, BAR0 CSRs, and wire contracts matching gc_pkg.sv"

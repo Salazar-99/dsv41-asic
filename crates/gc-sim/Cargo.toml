@@ -1,0 +1,9 @@
+[package]
+name = "gc-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cycle-accurate gchip (4x gchiplet) Roofline, HBM4/HBM3e bank-group, SRAM-pinning, and gbox power/thermal simulator"
+
+[dependencies]
+gc-types = { path = "../gc-types" }
