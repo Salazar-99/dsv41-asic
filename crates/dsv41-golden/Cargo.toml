@@ -1,0 +1,9 @@
+[package]
+name = "dsv41-golden"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CPU reference math, deterministic golden binary vector generator, and Verilator DPI-C oracle"
+
+[dependencies]
+dsv41-types = { path = "../dsv41-types" }

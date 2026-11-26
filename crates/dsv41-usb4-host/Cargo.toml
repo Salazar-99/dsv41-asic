@@ -1,0 +1,9 @@
+[package]
+name = "dsv41-usb4-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Laptop-side USB4/PCIe BAR0 ring-buffer driver, NVMe cold-boot loader, and Verilator DPI-C host"
+
+[dependencies]
+dsv41-types = { path = "../dsv41-types" }

@@ -1,0 +1,25 @@
+# Rust build artifacts
+/target/
+
+# RTL simulation & waveform outputs
+*.vvp
+*.vcd
+*.fst
+*.out
+/obj_dir/
+/sim_build/
+/__pycache__/
+*.pyc
+
+# EDA synthesis & physical design build outputs (keep committed final reports/GDS in signoff/)
+/flow/build/
+/flow/logs/
+/flow/.sc_build/
+*.log
+*.jou
+
+# Generated large binary vector blobs (regenerated deterministically via dsv41-golden)
+/golden_vectors/*.bin
+
+# macOS
+.DS_Store

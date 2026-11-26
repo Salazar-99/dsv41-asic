@@ -1,0 +1,9 @@
+[package]
+name = "dsv41-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cycle-accurate TP4 Roofline, HBM4/HBM3e bank-group, SRAM-pinning, and power/thermal simulator"
+
+[dependencies]
+dsv41-types = { path = "../dsv41-types" }
