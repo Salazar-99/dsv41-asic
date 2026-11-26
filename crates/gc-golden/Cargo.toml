@@ -5,5 +5,14 @@ edition.workspace = true
 license.workspace = true
 description = "CPU reference math, deterministic golden binary vector generator, and Verilator DPI-C oracle for gcore/gchip"
 
+[lib]
+name = "gc_golden"
+path = "src/lib.rs"
+crate-type = ["rlib", "staticlib"]
+
+[[bin]]
+name = "gc-golden"
+path = "src/main.rs"
+
 [dependencies]
 gc-types = { path = "../gc-types" }
