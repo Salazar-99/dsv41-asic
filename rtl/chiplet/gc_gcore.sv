@@ -143,7 +143,35 @@ module gc_gcore import gc_pkg::*; #(
   endfunction
 
   // ===========================================================================
-  // 3. Wave 3 Integrated Subsystem Hooks (`ifdef GC_INTEGRATED_SUBSYSTEMS)
+  // 3. Tile Execution State & Pipeline Registers (Declared Before Subsystem Hooks)
+  // ===========================================================================
+  typedef enum logic [1:0] {
+    T_IDLE    = 2'd0,
+    T_SRAM_RD = 2'd1,
+    T_EXEC    = 2'd2,
+    T_DONE    = 2'd3
+  } tile_state_e;
+
+  tile_state_e        t_state_r;
+  logic [2:0]         cmd_op_r;
+  mxu_mode_e          mxu_mode_r;
+  sfu_op_e            sfu_op_r;
+  kv_fp4_mode_e       kv_mode_r;
+  logic [5:0]         layer_id_r;
+  logic [7:0]         active_m_r;
+  logic [31:0]        token_pos_r;
+  logic [31:0]        step_seed_r;
+  logic [3:0]         slot_idx_r;
+  logic               is_draft_r;
+  logic [63:0]        in_vec_r;
+
+  logic [63:0]        out_vec_r;
+  bf16_t              max_logit_r;
+  logic [31:0]        best_tok_r;
+  block32_fp4_t       kv_fp4_r;
+
+  // ===========================================================================
+  // 4. Wave 3 Integrated Subsystem Hooks (`ifdef GC_INTEGRATED_SUBSYSTEMS)
   // ===========================================================================
 `ifdef GC_INTEGRATED_SUBSYSTEMS
   logic        mxu_in_vld, mxu_in_rdy, mxu_out_vld;
@@ -262,32 +290,8 @@ module gc_gcore import gc_pkg::*; #(
 `endif
 
   // ===========================================================================
-  // 4. Tile Execution Pipeline (IDLE -> SRAM_RD -> EXEC -> DONE)
+  // 5. Tile Execution Pipeline (IDLE -> SRAM_RD -> EXEC -> DONE)
   // ===========================================================================
-  typedef enum logic [1:0] {
-    T_IDLE    = 2'd0,
-    T_SRAM_RD = 2'd1,
-    T_EXEC    = 2'd2,
-    T_DONE    = 2'd3
-  } tile_state_e;
-
-  tile_state_e        t_state_r;
-  logic [2:0]         cmd_op_r;
-  mxu_mode_e          mxu_mode_r;
-  sfu_op_e            sfu_op_r;
-  kv_fp4_mode_e       kv_mode_r;
-  logic [5:0]         layer_id_r;
-  logic [7:0]         active_m_r;
-  logic [31:0]        token_pos_r;
-  logic [31:0]        step_seed_r;
-  logic [3:0]         slot_idx_r;
-  logic               is_draft_r;
-  logic [63:0]        in_vec_r;
-
-  logic [63:0]        out_vec_r;
-  bf16_t              max_logit_r;
-  logic [31:0]        best_tok_r;
-  block32_fp4_t       kv_fp4_r;
 
   assign cmd_ready_o       = (t_state_r == T_IDLE);
   assign done_valid_o      = (t_state_r == T_DONE);
