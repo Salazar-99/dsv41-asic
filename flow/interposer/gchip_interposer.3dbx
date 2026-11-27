@@ -1,0 +1,145 @@
+# =============================================================================
+# IEEE P3537 3Dblox v2.0 Package Assembly Specification
+# Design: DeepSeek-V4.1-Flash gchip (20-Die CoWoS-S Silicon Interposer)
+# Footprint: 55.0 mm x 52.0 mm | 4x gchiplet (2nm) + 16x HBM4 (768 GB, 32 TB/s)
+# =============================================================================
+
+Header {
+    version: "2.0"
+    unit: "mm"
+    precision: 1000
+    design: "gc_gchip_interposer"
+}
+
+# -----------------------------------------------------------------------------
+# 1. Interposer & Metal Stackup Definitions (4-Layer Cu RDL + TSV + C4 BGA)
+# -----------------------------------------------------------------------------
+Stackup gc_cowos_4rdl {
+    substrate_si { thickness: 0.100, material: "Si", k_thermal: 148.0 }
+    rdl_layer M1 { gds: 10/0, thickness: 0.0020, min_width: 0.0020, min_space: 0.0020, r_ohm_mm: 6.2, c_pf_mm: 0.165 }
+    rdl_layer M2 { gds: 11/0, thickness: 0.0020, min_width: 0.0020, min_space: 0.0020, r_ohm_mm: 6.2, c_pf_mm: 0.165 }
+    rdl_layer M3 { gds: 12/0, thickness: 0.0020, min_width: 0.0020, min_space: 0.0020, r_ohm_mm: 6.2, c_pf_mm: 0.165 }
+    rdl_layer M4 { gds: 13/0, thickness: 0.0025, min_width: 0.0020, min_space: 0.0020, r_ohm_mm: 5.4, c_pf_mm: 0.155 }
+    ubump_layer UBUMP { gds: 20/0, pitch: 0.040, pad_size: 0.020 }
+    tsv_layer   TSV   { gds: 21/0, diameter: 0.010, height: 0.100, pdn_pitch: 0.500 }
+    bga_layer   C4    { pitch: 0.150, ball_diameter: 0.085, cols: 340, rows: 320, count: 108800 }
+}
+
+# -----------------------------------------------------------------------------
+# 2. Chiplet & Memory Die Definitions
+# -----------------------------------------------------------------------------
+ChipletDef gc_interposer_sub {
+    type: "interposer"
+    design_area: [55.000, 52.000]
+    thickness: 0.100
+    seal_ring_keepout: 0.500
+    stackup: gc_cowos_4rdl
+    regions {
+        top_ubump    { side: "back",  layer: "UBUMP", pitch: 0.040 }
+        bottom_c4    { side: "front", layer: "C4",    pitch: 0.150 }
+        pcie_escape  { side: "back",  bbox: [0.800, 25.600, 17.000, 27.400], layers: ["M3", "M4"] }
+    }
+}
+
+ChipletDef gc_gchiplet_2nm {
+    type: "compute_die"
+    node: "GT2N_2nm_GAAFET_1p5GHz"
+    design_area: [12.250, 12.250]
+    thickness: 0.725
+    gcore_tiles: 32
+    sram_pinned_mb: 128.0
+    regions {
+        hbm_phy_a    { pitch: 0.040, cols: 128, rows: 16, data_pins: 2048 }
+        hbm_phy_b    { pitch: 0.040, cols: 128, rows: 16, data_pins: 2048 }
+        hbm_phy_c    { pitch: 0.040, cols: 128, rows: 16, data_pins: 2048 }
+        hbm_phy_d    { pitch: 0.040, cols: 128, rows: 16, data_pins: 2048 }
+        ucie_phy_h   { pitch: 0.040, cols: 64,  rows: 8,  fdi_bits: 256, wires: 512 }
+        ucie_phy_v   { pitch: 0.040, cols: 64,  rows: 8,  fdi_bits: 256, wires: 512 }
+        pcie_bar0_io { pitch: 0.040, wires: 32, active_on: "gchiplet_0" }
+    }
+}
+
+ChipletDef jedec_hbm4_48gb {
+    type: "memory_stack"
+    # Compact-shoreline 16-Hi HBM4 footprint (5.60 mm shoreline x 11.00 mm depth)
+    # preserves 11.0 mm JEDEC length and 2048-bit 40 um-pitch PHY while fitting
+    # 2 stacks flush per 12.25 mm gchiplet edge inside the 55.0 x 52.0 mm interposer
+    # with 0.50 mm inter-stack gap and 0.55 mm outer corner PHY clearance.
+    design_area: [5.600, 11.000]
+    thickness: 0.720
+    capacity_gb: 48
+    peak_bw_tbs: 2.0
+    regions {
+        hbm4_ubump_phy { side: "front", pitch: 0.040, cols: 128, rows: 16, data_pins: 2048 }
+    }
+}
+
+# -----------------------------------------------------------------------------
+# 3. Top-Level 20-Die Assembly Placement (Zero Overlaps, 0.50 mm HBM Gap)
+# -----------------------------------------------------------------------------
+Design gc_gchip_interposer {
+    base: gc_interposer_sub
+
+    # --- 4x 2nm gchiplet Compute Dies (Symmetric 2x2 Center Grid, 2.0 mm UCIe Gap) ---
+    ChipletInst gchiplet_0 { def: gc_gchiplet_2nm, origin: [14.250, 27.000], orient: R0, role: "Rank0_Master_BAR0" }
+    ChipletInst gchiplet_1 { def: gc_gchiplet_2nm, origin: [28.500, 27.000], orient: R0, role: "Rank1_Worker" }
+    ChipletInst gchiplet_2 { def: gc_gchiplet_2nm, origin: [14.250, 12.750], orient: R0, role: "Rank2_Worker" }
+    ChipletInst gchiplet_3 { def: gc_gchiplet_2nm, origin: [28.500, 12.750], orient: R0, role: "Rank3_Worker" }
+
+    # --- 16x HBM4 Memory Stacks (4 per gchiplet along exposed outer shorelines) ---
+    # gchiplet_0 (North + West)
+    ChipletInst hbm4_0  { def: jedec_hbm4_48gb, origin: [14.800, 39.750], orient: R0,   shoreline: "gchiplet_0.N" }
+    ChipletInst hbm4_1  { def: jedec_hbm4_48gb, origin: [20.900, 39.750], orient: R0,   shoreline: "gchiplet_0.N" }
+    ChipletInst hbm4_2  { def: jedec_hbm4_48gb, origin: [ 2.750, 33.100], orient: R90,  shoreline: "gchiplet_0.W" }
+    ChipletInst hbm4_3  { def: jedec_hbm4_48gb, origin: [ 2.750, 27.000], orient: R90,  shoreline: "gchiplet_0.W" }
+
+    # gchiplet_1 (North + East)
+    ChipletInst hbm4_4  { def: jedec_hbm4_48gb, origin: [28.500, 39.750], orient: R0,   shoreline: "gchiplet_1.N" }
+    ChipletInst hbm4_5  { def: jedec_hbm4_48gb, origin: [34.600, 39.750], orient: R0,   shoreline: "gchiplet_1.N" }
+    ChipletInst hbm4_6  { def: jedec_hbm4_48gb, origin: [41.250, 33.100], orient: R270, shoreline: "gchiplet_1.E" }
+    ChipletInst hbm4_7  { def: jedec_hbm4_48gb, origin: [41.250, 27.000], orient: R270, shoreline: "gchiplet_1.E" }
+
+    # gchiplet_2 (West + South)
+    ChipletInst hbm4_8  { def: jedec_hbm4_48gb, origin: [ 2.750, 19.400], orient: R90,  shoreline: "gchiplet_2.W" }
+    ChipletInst hbm4_9  { def: jedec_hbm4_48gb, origin: [ 2.750, 13.300], orient: R90,  shoreline: "gchiplet_2.W" }
+    ChipletInst hbm4_10 { def: jedec_hbm4_48gb, origin: [14.800,  1.250], orient: R180, shoreline: "gchiplet_2.S" }
+    ChipletInst hbm4_11 { def: jedec_hbm4_48gb, origin: [20.900,  1.250], orient: R180, shoreline: "gchiplet_2.S" }
+
+    # gchiplet_3 (East + South)
+    ChipletInst hbm4_12 { def: jedec_hbm4_48gb, origin: [41.250, 19.400], orient: R270, shoreline: "gchiplet_3.E" }
+    ChipletInst hbm4_13 { def: jedec_hbm4_48gb, origin: [41.250, 13.300], orient: R270, shoreline: "gchiplet_3.E" }
+    ChipletInst hbm4_14 { def: jedec_hbm4_48gb, origin: [28.500,  1.250], orient: R180, shoreline: "gchiplet_3.S" }
+    ChipletInst hbm4_15 { def: jedec_hbm4_48gb, origin: [34.600,  1.250], orient: R180, shoreline: "gchiplet_3.S" }
+
+    # -------------------------------------------------------------------------
+    # 4. Interposer RDL Connectivity Bundles
+    # -------------------------------------------------------------------------
+    Connections {
+        # 16x HBM4 2048-bit Shoreline Bundles (M1..M4, max length 1.350 mm < 1.5 mm)
+        HBM4_LINK_0  { src: gchiplet_0.hbm_phy_a, dst: hbm4_0.hbm4_ubump_phy,  bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_1  { src: gchiplet_0.hbm_phy_b, dst: hbm4_1.hbm4_ubump_phy,  bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_2  { src: gchiplet_0.hbm_phy_c, dst: hbm4_2.hbm4_ubump_phy,  bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_3  { src: gchiplet_0.hbm_phy_d, dst: hbm4_3.hbm4_ubump_phy,  bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_4  { src: gchiplet_1.hbm_phy_a, dst: hbm4_4.hbm4_ubump_phy,  bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_5  { src: gchiplet_1.hbm_phy_b, dst: hbm4_5.hbm4_ubump_phy,  bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_6  { src: gchiplet_1.hbm_phy_c, dst: hbm4_6.hbm4_ubump_phy,  bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_7  { src: gchiplet_1.hbm_phy_d, dst: hbm4_7.hbm4_ubump_phy,  bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_8  { src: gchiplet_2.hbm_phy_a, dst: hbm4_8.hbm4_ubump_phy,  bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_9  { src: gchiplet_2.hbm_phy_b, dst: hbm4_9.hbm4_ubump_phy,  bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_10 { src: gchiplet_2.hbm_phy_c, dst: hbm4_10.hbm4_ubump_phy, bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_11 { src: gchiplet_2.hbm_phy_d, dst: hbm4_11.hbm4_ubump_phy, bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_12 { src: gchiplet_3.hbm_phy_a, dst: hbm4_12.hbm4_ubump_phy, bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_13 { src: gchiplet_3.hbm_phy_b, dst: hbm4_13.hbm4_ubump_phy, bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_14 { src: gchiplet_3.hbm_phy_c, dst: hbm4_14.hbm4_ubump_phy, bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+        HBM4_LINK_15 { src: gchiplet_3.hbm_phy_d, dst: hbm4_15.hbm4_ubump_phy, bits: 2048, layers: [M1, M2, M3, M4], gap: 0.500 }
+
+        # 4x UCIe 2x2 Mesh 256-bit FDI Bidirectional Bundles (512 wires/link, max length 2.440 mm <= 3.0 mm)
+        UCIE_LINK_0_1 { src: gchiplet_0.ucie_phy_h, dst: gchiplet_1.ucie_phy_h, fdi_bits: 256, wires: 512, layers: [M1, M2, M3, M4], gap: 2.000 }
+        UCIE_LINK_2_3 { src: gchiplet_2.ucie_phy_h, dst: gchiplet_3.ucie_phy_h, fdi_bits: 256, wires: 512, layers: [M1, M2, M3, M4], gap: 2.000 }
+        UCIE_LINK_0_2 { src: gchiplet_0.ucie_phy_v, dst: gchiplet_2.ucie_phy_v, fdi_bits: 256, wires: 512, layers: [M1, M2, M3, M4], gap: 2.000 }
+        UCIE_LINK_1_3 { src: gchiplet_1.ucie_phy_v, dst: gchiplet_3.ucie_phy_v, fdi_bits: 256, wires: 512, layers: [M1, M2, M3, M4], gap: 2.000 }
+
+        # gchiplet_0 PCIe Gen4 x4 / BAR0 Host Escape Tunnel (West Corridor Y = [25.60, 26.40])
+        PCIE_BAR0_ESC { src: gc_interposer_sub.pcie_escape, dst: gchiplet_0.pcie_bar0_io, wires: 32, layers: [M3, M4], diff_ohm: 85.0 }
+    }
+}

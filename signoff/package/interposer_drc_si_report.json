@@ -1,0 +1,196 @@
+{
+  "overall_pass": true,
+  "total_drc_violations": 0,
+  "gds_stream": {
+    "path": "/Users/gerardosalazar/src/dsv41-asic/signoff/package/gc_gchip_interposer.gds",
+    "version": 600,
+    "lib_name": "GC_GCHIP_INTERPOSER",
+    "file_bytes": 357948,
+    "cell_count": 9,
+    "structures": [
+      "HBM4_UBUMP_2048",
+      "UCIE_UBUMP_512",
+      "HBM4_RDL_BUNDLE",
+      "UCIE_RDL_BUNDLE",
+      "GCHIPLET_DIE",
+      "HBM4_STACK_DIE",
+      "TSV_PDN_TILE_5MM",
+      "PCIE_BAR0_ESCAPE",
+      "GC_GCHIP_INTERPOSER_TOP"
+    ],
+    "record_count": 30852,
+    "boundary_count": 2854,
+    "path_count": 2592,
+    "sref_count": 145,
+    "text_count": 61,
+    "layers_used": [
+      1,
+      2,
+      3,
+      4,
+      10,
+      11,
+      12,
+      13,
+      20,
+      21,
+      30
+    ],
+    "closed_polygons_ok": true,
+    "unresolved_srefs": [],
+    "pass": true
+  },
+  "totals": {
+    "instantiated_dies": 20,
+    "instantiated_rdl_traces": 34848,
+    "instantiated_microbumps": 69664,
+    "instantiated_polygons": 80318,
+    "instantiated_tsvs": 10064
+  },
+  "drc_checks": {
+    "die_placement": {
+      "total_dies_verified": 20,
+      "gchiplets_verified": 4,
+      "hbm4_stacks_verified": 16,
+      "die_overlap_count": 0,
+      "overlaps": [],
+      "min_die_to_die_spacing_mm": 0.5,
+      "min_die_to_die_pair": [
+        "gchiplet_0",
+        "hbm4_0"
+      ],
+      "min_edge_keepout_mm": 1.25,
+      "keepout_violation_count": 0,
+      "spacing_violation_count": 0,
+      "pass": true
+    },
+    "microbump_pitch": {
+      "rule_min_pitch_um": 40.0,
+      "measured_min_pitch_um": 40.0,
+      "total_instantiated_microbumps": 69664,
+      "per_cell": {
+        "HBM4_UBUMP_2048": {
+          "bump_count_in_cell": 2048,
+          "min_pitch_um": 40.0,
+          "violations": 0
+        },
+        "UCIE_UBUMP_512": {
+          "bump_count_in_cell": 512,
+          "min_pitch_um": 40.0,
+          "violations": 0
+        },
+        "PCIE_BAR0_ESCAPE": {
+          "bump_count_in_cell": 32,
+          "min_pitch_um": 80.0,
+          "violations": 0
+        }
+      },
+      "violation_count": 0,
+      "pass": true
+    },
+    "hbm4_rdl": {
+      "trace_count": 2048,
+      "min_width_um": 2.0,
+      "min_clear_spacing_um": 3.0,
+      "min_length_mm": 1.09,
+      "mean_length_mm": 1.22,
+      "max_length_mm": 1.35,
+      "skew_mm": 0.26,
+      "width_violations": 0,
+      "spacing_violations": 0,
+      "short_violations": 0,
+      "pass": true,
+      "length_limit_mm": 1.5,
+      "length_pass": true
+    },
+    "ucie_rdl": {
+      "trace_count": 512,
+      "min_width_um": 2.0,
+      "min_clear_spacing_um": 8.0,
+      "min_length_mm": 2.36,
+      "mean_length_mm": 2.4,
+      "max_length_mm": 2.44,
+      "skew_mm": 0.08,
+      "width_violations": 0,
+      "spacing_violations": 0,
+      "short_violations": 0,
+      "pass": true,
+      "length_limit_mm": 3.0,
+      "length_pass": true
+    },
+    "pcie_rdl": {
+      "trace_count": 32,
+      "min_width_um": 4.0,
+      "min_clear_spacing_um": 36.0,
+      "min_length_mm": 15.25,
+      "mean_length_mm": 16.25,
+      "max_length_mm": 17.25,
+      "skew_mm": 2.0,
+      "width_violations": 0,
+      "spacing_violations": 0,
+      "short_violations": 0,
+      "pass": true
+    },
+    "inter_bundle_clearance": {
+      "bundle_instances_checked": 21,
+      "inter_bundle_overlaps": 0,
+      "min_inter_bundle_clearance_um": 62.0,
+      "closest_bundle_pair": [
+        "HBM4_RDL_BUNDLE_3",
+        "PCIE_BAR0_ESCAPE_0"
+      ],
+      "pass": true
+    }
+  },
+  "signal_integrity": {
+    "limit_ps_per_mm": 25.0,
+    "hbm4_worst_case": {
+      "length_mm": 1.35,
+      "t_tof_ps": 10.69,
+      "t_rc_line_ps": 0.708,
+      "t_drv_load_ps": 5.639,
+      "total_delay_ps": 17.038,
+      "delay_ps_per_mm": 12.62,
+      "z0_ohm": 47.99
+    },
+    "hbm4_best_case": {
+      "length_mm": 1.09,
+      "t_tof_ps": 8.631,
+      "t_rc_line_ps": 0.462,
+      "t_drv_load_ps": 4.553,
+      "total_delay_ps": 13.646,
+      "delay_ps_per_mm": 12.519,
+      "z0_ohm": 47.99
+    },
+    "hbm4_skew_ps": 3.392,
+    "ucie_worst_case": {
+      "length_mm": 2.44,
+      "t_tof_ps": 19.321,
+      "t_rc_line_ps": 2.314,
+      "t_drv_load_ps": 8.751,
+      "total_delay_ps": 30.386,
+      "delay_ps_per_mm": 12.453,
+      "z0_ohm": 47.99
+    },
+    "ucie_best_case": {
+      "length_mm": 2.36,
+      "t_tof_ps": 18.687,
+      "t_rc_line_ps": 2.165,
+      "t_drv_load_ps": 8.464,
+      "total_delay_ps": 29.317,
+      "delay_ps_per_mm": 12.422,
+      "z0_ohm": 47.99
+    },
+    "ucie_skew_ps": 1.069,
+    "pcie_worst_case": {
+      "length_mm": 17.25,
+      "t_tof_ps": 132.822,
+      "t_rc_line_ps": 59.152,
+      "t_drv_load_ps": 99.134,
+      "total_delay_ps": 291.108,
+      "delay_ps_per_mm": 16.876,
+      "z0_ohm": 39.74
+    },
+    "pass": true
+  }
+}
