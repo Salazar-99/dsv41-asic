@@ -19,21 +19,34 @@ For a one-page visual summary, see [gbox_gchip_brief.pdf](gbox_gchip_brief.pdf).
 
 ## High-Level Architecture
 
-```mermaid
-flowchart LR
-    Laptop["Laptop (macOS / Linux)\nTokenizer, Image Slicer & HTTP API"] <-->|"Single USB-C Cable\nUSB4 (40/80 Gbps) + 100W PD"| Bridge["USB4-to-PCIe Bridge\n+ 2x M.2 Gen5 NVMe (520 GB)"]
-
-    subgraph gbox["gbox Desktop Appliance (48W Idle | 300W Eco | 770W Turbo)"]
-        Bridge <-->|"PCIe x4 / BAR0"| C0["gchiplet 0\n(Master + Host Ring)"]
-        subgraph gchip["gchip: 55 x 52 mm Silicon Interposer (20 Dies)"]
-            C0 <-->|"UCIe 2x2 Mesh"| C1["gchiplet 1\n(32x gcore + 128 MB SRAM)"]
-            C0 <-->|"UCIe 2x2 Mesh"| C2["gchiplet 2\n(32x gcore + 128 MB SRAM)"]
-            C1 <-->|"UCIe 2x2 Mesh"| C3["gchiplet 3\n(32x gcore + 128 MB SRAM)"]
-            C2 <-->|"UCIe 2x2 Mesh"| C3
-            HBM["16x HBM4 Stacks (4 per gchiplet shoreline)"]
-            C0 & C1 & C2 & C3 <--> HBM
-        end
-    end
+```text
++-----------------------------------------------------------------------------+
+|  User Laptop (macOS / Linux)  —  HTTP API (localhost:8000), Tokenizer, ViT  |
++--------------------------------------+--------------------------------------+
+                                       |  1x USB-C Cable (USB4 40/80 Gbps)
+                                       |  18.4 KB/s tokens + 100W Laptop Charge
+                                       v
++-----------------------------------------------------------------------------+
+|  gbox Desktop Appliance  (120V Wall Plug: 48W Idle | 300W Eco | 770W Turbo) |
+|                                                                             |
+|  +---------------------------+     +-------------------------------------+  |
+|  | USB4-to-PCIe x4 Bridge IC |     | gchip: 55 x 52 mm Silicon Interposer|  |
+|  +-------------+-------------+     |        (4x gchiplet + 16x HBM4)     |  |
+|                |                   |                                     |  |
+|  +-------------v-------------+     |     [HBM4] [HBM4]   [HBM4] [HBM4]   |  |
+|  | PCIe Switch + 2x M.2 NVMe |     | [H] +-----------+   +-----------+[H]|  |
+|  | (520 GB weights, ~18s boot|--+  | [H] | gchiplet0 |<=>| gchiplet1 |[H]|  |
+|  +---------------------------+  |  |     | 32x gcore |   | 32x gcore |   |  |
+|                                 |  |     +-----+-----+   +-----+-----+   |  |
+|  +---------------------------+  +------->|BAR0 |  UCIe Mesh    ^         |  |
+|  | 1kW GaN PSU, VRMs, Cooler |     |     |     v   (~2 mm)     v         |  |
+|  | 12V -> 0.72V / 1.1V (<85C)|     |     +-----+-----+   +-----+-----+   |  |
+|  +---------------------------+     | [H] | gchiplet2 |<=>| gchiplet3 |[H]|  |
+|                                    | [H] | 32x gcore |   | 32x gcore |[H]|  |
+|                                    |     +-----------+   +-----------+   |  |
+|                                    |     [HBM4] [HBM4]   [HBM4] [HBM4]   |  |
+|                                    +-------------------------------------+  |
++-----------------------------------------------------------------------------+
 ```
 
 ---
