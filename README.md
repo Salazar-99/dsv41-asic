@@ -1,0 +1,98 @@
+# DeepSeek-V4.1-Flash ASIC (`gchip` & `gbox`)
+
+An open-source pre-silicon ASIC architecture, synthesizable SystemVerilog RTL, Rust simulator/verification stack, and physical layout repository for running **DeepSeek-V4.1-Flash** (552B total params: 40-layer 384-expert MXFP4 MoE, 196B FP8 Engram tables, V4.1 Vision Tower, 1M-token `kv_fp4` cache, and DSPark speculative decoding) on a custom **2nm / 7nm co-packaged accelerator** inside a wall-powered USB4 desktop appliance.
+
+For a one-page visual summary, see [gbox_gchip_brief.pdf](gbox_gchip_brief.pdf). For exact wire contracts and register maps, see [SPEC.md](SPEC.md).
+
+---
+
+## Naming Hierarchy
+
+| Name | Scope | Description |
+|---|---|---|
+| **`gcore`** | Compute Tile (`×32` per `gchiplet`) | Tri-mode (`MXFP4`/`FP8`/`BF16`) `16×32×32` Tensor Core, Sparse MLA + `kv_fp4`, and 4-stream Sinkhorn/Vector SFU. |
+| **`gchiplet`** | Compute Die (`×4` per `gchip`) | One `~150 mm²` 2nm die (`32× gcore`, `128 MB` pinned SRAM for router gates/Markov/HC highway, Hardwired 4-Phase FSM, UCIe mesh ports). |
+| **`gchip`** | 20-Die CoWoS Package (`×1` per `gbox`) | `55 × 52 mm` silicon interposer holding **4× `gchiplet`** (4-way tensor parallel) + **16× HBM4 stacks** (`576–768 GB`, `32 TB/s` peak). |
+| **`gbox`** | USB4 Desktop Appliance | Wall-powered (`120V`) Mac-Studio-sized box housing `gchip`, dual M.2 Gen5 NVMe (`~18 s` cold boot), `1 kW` GaN PSU + cooler, and a USB4-to-PCIe bridge streaming tokens to a laptop over a single USB-C cable. |
+
+---
+
+## High-Level Architecture
+
+```mermaid
+flowchart LR
+    Laptop["Laptop (macOS / Linux)\nTokenizer, Image Slicer & HTTP API"] <-->|"Single USB-C Cable\nUSB4 (40/80 Gbps) + 100W PD"| Bridge["USB4-to-PCIe Bridge\n+ 2x M.2 Gen5 NVMe (520 GB)"]
+
+    subgraph gbox["gbox Desktop Appliance (48W Idle | 300W Eco | 770W Turbo)"]
+        Bridge <-->|"PCIe x4 / BAR0"| C0["gchiplet 0\n(Master + Host Ring)"]
+        subgraph gchip["gchip: 55 x 52 mm Silicon Interposer (20 Dies)"]
+            C0 <-->|"UCIe 2x2 Mesh"| C1["gchiplet 1\n(32x gcore + 128 MB SRAM)"]
+            C0 <-->|"UCIe 2x2 Mesh"| C2["gchiplet 2\n(32x gcore + 128 MB SRAM)"]
+            C1 <-->|"UCIe 2x2 Mesh"| C3["gchiplet 3\n(32x gcore + 128 MB SRAM)"]
+            C2 <-->|"UCIe 2x2 Mesh"| C3
+            HBM["16x HBM4 Stacks (4 per gchiplet shoreline)"]
+            C0 & C1 & C2 & C3 <--> HBM
+        end
+    end
+```
+
+---
+
+## Repository Layout
+
+### `crates/` — Rust Simulation, Golden Oracle & Host Stack
+Zero-dependency (`std`-only) Cargo workspace that models performance, generates hardware test vectors, and drives `gbox`:
+* **`crates/gc-types`**: Frozen numeric codecs (`E2M1`, `E4M3`, `E8M0`, `BF16`), `gchip-full` / `gchip-tiny` profiles, `BAR0` CSR offsets, and 64-byte host descriptors mirroring `rtl/include/gc_pkg.sv`.
+* **`crates/gc-sim`**: Cycle-accurate `gchip` Roofline, HBM4/HBM3e bank-group & `tRFC` simulator, `128 MB` SRAM-pinning model, `2nm`/`5nm`/`7nm` PPA sweeps, 3D finite-volume thermal solver (`< 85 °C` HBM4), and `750 A` PDN IR-drop analyzer.
+* **`crates/gc-golden`**: Deterministic CPU reference math for every operator plus a full `gchip-tiny` 4-`gchiplet` end-to-end model; exports `$readmemh` `.hex` vectors and Verilator `DPI-C` C-ABI bindings.
+* **`crates/gc-gbox-host`**: Laptop-side USB4/PCIe `BAR0` ring-buffer client, NVMe cold-boot orchestrator, mock `gchip` bus, and `DPI-C` host shims.
+
+### `rtl/` — Synthesizable SystemVerilog-2012 Hardware
+Parameterizable RTL (`gc_` prefix) supporting both `gchip-full` silicon dimensions and `gchip-tiny` fast simulation:
+* **`rtl/include/gc_pkg.sv`**: Shared wire types, packed structs, opcodes, UCIe flit format, and `BAR0` register constants.
+* **`rtl/mxu/`**: `gc_mxu` (`16×32×32` tri-mode `MXFP4`/`FP8`/`BF16` Block-32 Tensor Core) and `gc_quant_fp8_b32` hardware quantizer.
+* **`rtl/attn/`**: `gc_attn_kv` (`kv_fp4` pack/unpack codec, ReLU Sparse Indexer + Top-K block selector, and `attn_sink` online Softmax / ViT SDPA).
+* **`rtl/hc_sfu/`**: `gc_hc_sfu` (ping-pong 4-stream stationary Highway SRAM, 4-iter Sinkhorn-Knopp mixer, and Vector SFU for RMSNorm, SwiGLU, GELU, and 1D/2D RoPE).
+* **`rtl/mem_route/`**: `gc_mem_route` (SRAM-pinned modality-aware `bias`/`bias_vl` MoE router, 64-bit prime-hash Engram AGU, `3×3` Vision unfold mapper, and `gbox` Eco/Turbo HBM throttle).
+* **`rtl/host/`**: `gc_gbox_host_if` (`gchiplet 0` AXI4-Lite `BAR0` CSRs, `REQ`/`TOK` 64B DMA rings, MSI-X interrupts, and `85 °C` auto-Eco thermal trip).
+* **`rtl/chiplet/`**: `gc_gcore` tile wrapper, `gc_ucie_mesh_ep` 2×2 collective router, Hardwired 4-Phase `gc_layer_fsm`, and `gc_gchiplet_top`.
+* **`rtl/package/`**: `gc_gchip_top.sv` — instantiates all 4 `gchiplet`s in a 2×2 UCIe mesh with 1-cycle interposer flight-time slices.
+
+### `dv/` — Design Verification Testbenches
+Self-checking SystemVerilog testbenches mirroring each `rtl/` directory (`dv/mxu/`, `dv/attn/`, `dv/hc_sfu/`, `dv/mem_route/`, `dv/host/`, `dv/chiplet/`, plus `dv/pkg_smoke_tb.sv`), culminating in **`dv/package/tb_gc_gchip_top.sv`**, which links all 7 RTL directories together (`-DGC_INTEGRATED_SUBSYSTEMS`) and verifies NVMe boot, multimodal Vision + DSPark decoding, thermal throttling, and `gc-golden` `.hex` vector accuracy across all 4 `gchiplet`s.
+
+### `flow/` — Open-Source Physical Design & Interposer Tooling
+* **`flow/fakeram/`**: Parameterized SRAM macro generator (`gen_fakeram.py`) emitting `.sv`, `.lib`, and `.lef` collateral for `GT2N 2nm` (`1.5 GHz`) and `ASAP7 7nm` (`1.0 GHz`).
+* **`flow/scripts/`**: RTL linting (`lint_sv.sh`), synthesis/STA/P&R driver (`synth_and_pnr.py`), and binary GDSII v600 stream writer/parser (`gds_stream.py`).
+* **`flow/designs/`**: Batch runner (`run_all_tiles.py`) executing `GT2N 2nm` and `ASAP7 7nm` flows across all leaf macros and `gc_gcore`.
+* **`flow/interposer/`**: `3Dblox` 20-die CoWoS floorplan (`gchip_3dblox.json`), RDL router/GDSII builder (`build_interposer_gds.py`), and DRC/SI verifier (`check_interposer_drc.py`).
+
+### `signoff/` — Consolidated Signoff Reports & GDSII Layouts
+* **`signoff/REPORT.md`**: Master signoff summary across simulation, RTL, PPA, interposer DRC, and thermal/PDN.
+* **`signoff/THERMAL_PDN_SIGNOFF.md`**: `55 × 52 mm` 3D thermal maps (`< 85 °C` HBM4) and `750 A` PDN IR-drop results.
+* **`signoff/tiles/`**: `GT2N 2nm` vs. `ASAP7 7nm` PPA report (`TILE_PPA_SIGNOFF.md`) and 16 verified `.gds` leaf/`gcore` layouts.
+* **`signoff/package/`**: Interposer DRC/SI report (`INTERPOSER_SIGNOFF.md`) and 20-die `gc_gchip_interposer.gds` (inspectable in KLayout).
+
+### `.devcontainer/` — Reproducible EDA & Rust Container
+Multi-arch (`arm64` / `amd64`) `Dockerfile` and `devcontainer.json` bundling **OpenROAD**, **Yosys**, **OpenSTA**, **LibreLane**, **SiliconCompiler + `lambdapdk`**, **KLayout**, **Verilator**, **Icarus Verilog**, and **Rust**. See [.devcontainer/README.md](.devcontainer/README.md).
+
+---
+
+## Quickstart
+
+```bash
+# 1. Run all Rust crates (architecture sim, golden oracle, USB4 host driver)
+cargo test --workspace
+cargo run --release -p gc-sim
+
+# 2. Export golden .hex vectors and run the full integrated 4-gchiplet RTL regression
+cargo run -q -p gc-golden -- --out-dir /tmp/gc_vecs_dv4
+iverilog -g2012 -DGC_INTEGRATED_SUBSYSTEMS -I rtl/include -o /tmp/tb_gchip_top.vvp \
+  rtl/mxu/*.sv rtl/attn/*.sv rtl/hc_sfu/*.sv rtl/mem_route/*.sv \
+  rtl/host/*.sv rtl/chiplet/*.sv rtl/package/gc_gchip_top.sv dv/package/tb_gc_gchip_top.sv
+vvp /tmp/tb_gchip_top.vvp
+
+# 3. Regenerate 2nm/7nm tile GDSII and 20-die interposer GDSII + DRC checks
+python3 flow/designs/run_all_tiles.py
+python3 flow/interposer/build_interposer_gds.py && python3 flow/interposer/check_interposer_drc.py
+```
