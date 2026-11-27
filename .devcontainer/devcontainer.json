@@ -1,0 +1,49 @@
+{
+  "name": "gchip & gbox ASIC (OpenROAD + LibreLane + KLayout + Rust)",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "workspaceFolder": "/workspaces/dsv41-asic",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/dsv41-asic,type=bind,consistency=cached",
+  "remoteUser": "designer",
+  "containerEnv": {
+    "GC_VENV": "/opt/gc-venv",
+    "LIBRELANE_NO_DOCKER": "1",
+    "DISPLAY": "${localEnv:DISPLAY}"
+  },
+  "forwardPorts": [6080, 5901, 8000],
+  "portsAttributes": {
+    "6080": {
+      "label": "KLayout / GTKWave Web GUI (noVNC)",
+      "onAutoForward": "silent"
+    },
+    "5901": {
+      "label": "VNC Display",
+      "onAutoForward": "silent"
+    },
+    "8000": {
+      "label": "gbox OpenAI-Compatible API",
+      "onAutoForward": "silent"
+    }
+  },
+  "mounts": [
+    "source=dsv41-cargo-cache,target=/usr/local/cargo/registry,type=volume"
+  ],
+  "postCreateCommand": "/usr/local/bin/gc-verify-env",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "python.defaultInterpreterPath": "/opt/gc-venv/bin/python3",
+        "terminal.integrated.defaultProfile.linux": "bash",
+        "rust-analyzer.check.command": "clippy"
+      },
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "mshr-h.veriloghdl",
+        "ms-python.python",
+        "tamasfe.even-better-toml"
+      ]
+    }
+  }
+}
