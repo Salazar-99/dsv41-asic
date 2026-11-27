@@ -51,6 +51,56 @@ For a one-page visual summary, see [gbox_gchip_brief.pdf](gbox_gchip_brief.pdf).
 
 ---
 
+## End-to-End Flow: What Happens When You Send a Prompt
+
+Every prompt moves through `gchip` in **4 hardware-sequenced phases** orchestrated by `gc_layer_fsm.sv` across all 4 `gchiplet`s in lockstep (`gc_gchip_top.sv`), with zero CPU intervention once the request starts:
+
+```text
+ [1. Ingress]       [2. Vision (Optional)]       [3. Backbone Prefill]
+ Laptop -> USB4  ->  gc_gbox_host_if.sv       ->  40 Layers (gc_layer_fsm.sv)
+ Token IDs +         writes REQ_RING &            Builds 1M kv_fp4 cache +
+ Image Patches       DMAs prompt into SRAM        emits first anchor token
+                                                           |
+        +--------------------------------------------------+
+        v
+ [4. Autonomous On-Chip Speculative Decode Loop (No CPU Round-Trips!)]
+   +---> 4a. DSPark Draft (3 MTP layers + SRAM-pinned Markov head)
+   |         Drafts up to 8 candidate tokens on-chip (blk = 8)
+   |                |
+   |                v
+   |     4b. Parallel Verify (All 40 Backbone Layers, M = blk + 1)
+   |         Streams active MXFP4 experts once, reuses across all 8-9 tokens!
+   |         Each layer: Highway SRAM -> MLA/kv_fp4 -> UCIe -> MoE -> UCIe
+   |                |
+   |                v
+   |     4c. Accept / Rollback & Stream Out
+   |         Commits accepted kv_fp4 slots (~5.6 toks/step), pushes batch to
+   +-------- TOK_RING + fires MSI-X interrupt -> Laptop streams text live!
+```
+
+### Step-by-Step Mapping to SystemVerilog Modules
+
+1. **Host Submission (`crates/gc-gbox-host` → `rtl/host/gc_gbox_host_if.sv`):**
+   * Your laptop tokenizes the text (and slices any images into `14×14` patches), writes a 64-byte request descriptor into `REQ_RING`, and rings the `BAR0` doorbell over USB4/PCIe.
+   * `gc_gbox_host_if.sv` (on `gchiplet 0`) DMA-fetches the descriptor and wakes `gc_layer_fsm.sv` across all 4 `gchiplet`s over the 2×2 UCIe mesh (`gc_ucie_mesh_ep.sv`).
+
+2. **Phase 1 — Vision Prefill *(skipped on text-only prompts)*:**
+   * If `n_image_spans > 0`, `gc_layer_fsm.sv` runs the V4.1 Vision Tower on the **exact same `gcore` tiles**: `gc_mxu.sv` switches to `BF16×BF16` mode, `gc_hc_sfu.sv` runs 2D RoPE + `GELU`, `gc_attn_kv.sv` switches to dense non-causal ViT attention (`vit_dense_mode_i=1`), and `gc_mem_route.sv` (`gc_vision_unfold_throttle.sv`) handles `3×3` patch unfolding into the `IMAGE_TOKEN` slots of Highway SRAM.
+
+3. **Phase 2 — Backbone Prefill (40 Layers, `gc_gcore.sv` + `gc_layer_fsm.sv`):**
+   * Prompt tokens stream through all 40 layers to populate the KV cache and produce the first anchor token. Inside every layer, each `gchiplet` runs:
+     * **Hyper-Connections & Norms (`rtl/hc_sfu/gc_hc_sfu.sv`):** Reads the stationary 4-stream residual state from `gc_highway_sram.sv`, computes 4-stream Sinkhorn mixing (`gc_sinkhorn_mix.sv`), and runs RMSNorm / YaRN RoPE (`gc_vector_sfu.sv`).
+     * **Attention & 1M-Context KV (`rtl/attn/gc_attn_kv.sv` + `rtl/mxu/gc_mxu.sv`):** `gc_mxu.sv` runs `FP8` MLA projections (`wq_a`/`wq_b`/`wkv`/`wo_a`/`wo_b`); `gc_kv_fp4_codec.sv` compresses new KV blocks to `kv_fp4` and unpacks prior blocks on the fly; `gc_sparse_indexer_topk.sv` selects the Top-K sparse context blocks; `gc_online_softmax_sink.sv` computes attention with learned `attn_sink`.
+     * **Cross-Die Sync (`rtl/chiplet/gc_ucie_mesh_ep.sv`):** All 4 `gchiplet`s run a 2-hop `UCIE_OP_REDUCE_SCATTER_BF16` across the `~2 mm` interposer mesh (`gc_gchip_top.sv`) to combine tensor-parallel partial sums.
+     * **Engram & Sparse MoE (`rtl/mem_route/gc_mem_route.sv` + `rtl/mxu/gc_mxu.sv`):** On Engram layers (`1`, `14`), `gc_engram_hash_agu.sv` prefetches prime-hashed FP8 rows from HBM4. Then `gc_moe_vl_router.sv` picks Top-6 experts (out of 384) directly from **pinned SRAM router gates** (switching `bias` → `bias_vl` on image spans), streams only those active `MXFP4` expert shards through the `gbox` HBM throttle, executes `E2M1×E4M3` SwiGLU FFN in `gc_mxu.sv`, and syncs again over UCIe.
+
+4. **Phases 3 & 4 — Autonomous DSPark Speculative Decode & Token Streaming:**
+   * **Draft (`FSM_DSPARK_DRAFT`):** `gc_layer_fsm.sv` runs the 3 lightweight MTP layers (`top-3` of `128` experts) + the SRAM-pinned Markov head to guess up to **`8` draft tokens** on-chip.
+   * **Verify (`FSM_BACKBONE_VERIFY`):** All `blk + 1` tokens (`anchor + drafts`) are fed **together** through the exact same 40-layer backbone above—reusing every streamed `MXFP4` expert weight across the whole block at once.
+   * **Accept, Rollback & Stream (`FSM_VERIFY_ACCEPT` → `gc_gbox_host_if.sv`):** `gc_layer_fsm.sv` compares target predictions vs. drafts, commits the `n_accepted` (`~5.6` avg) `kv_fp4` cache slots (rolling back rejected draft slots in lockstep across all 4 `gchiplet`s), packs a 64-byte `gc_host_tok_batch_t` into `TOK_RING`, pulses `msi_x_irq_o` back over USB4 to your laptop, and immediately loops to the next Draft step until `EOS`.
+
+---
+
 ## Repository Layout
 
 ### `crates/` — Rust Simulation, Golden Oracle & Host Stack
