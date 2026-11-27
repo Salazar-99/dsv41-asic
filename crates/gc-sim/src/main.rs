@@ -2,7 +2,8 @@
 
 use gc_sim::{
     format_node_scaling_md, format_power_and_competitor_md, format_profile_comparison_md,
-    format_timeline_breakdown_md, simulate_full, SimConfig,
+    format_thermal_pdn_signoff_md, format_timeline_breakdown_md, run_thermal_pdn_signoff,
+    simulate_full, SimConfig,
 };
 
 fn main() {
@@ -25,7 +26,10 @@ fn main() {
         pt.gbox_wall_w, pt.gbox_wall_with_pd_w, pt.wall_current_a
     );
     println!(
-        "- **Cold-Plate / Junction / Peak HBM Temp:** `{:.1} °C` / `{:.1} °C` / `{:.1} °C` (`THERM_MAX_DECIC = {}`, `< 85.0 °C` Pass: `{}`)",
+        "- **Cold-Plate / Junction / Peak HBM Temp:** `{:.1} °C` / `{:.1} °C` / `{:.1} °C` (`THERM_MAX_DECIC = {}`, `< 85.0 °C` Pass: `{}`)\n",
         pt.cold_plate_c, pt.gchiplet_junction_c, pt.peak_hbm_c, pt.therm_max_decic, pt.thermal_pass
     );
+
+    let thermal_pdn = run_thermal_pdn_signoff();
+    println!("{}", format_thermal_pdn_signoff_md(&thermal_pdn));
 }

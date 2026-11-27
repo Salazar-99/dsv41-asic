@@ -8,6 +8,7 @@ pub mod hbm;
 pub mod node;
 pub mod power;
 pub mod sram;
+pub mod thermal;
 pub mod timeline;
 
 pub use compare::{
@@ -22,6 +23,14 @@ pub use power::{
     GBOX_WALL_VOLTAGE_V, HBM_THERMAL_LIMIT_C,
 };
 pub use sram::{SramAllocation, SramCapacity};
+pub use thermal::{
+    analyze_pdn_750a, analyze_pdn_rail, format_thermal_pdn_signoff_md, gchip_20die_floorplan,
+    render_ascii_heatmap, run_thermal_pdn_signoff, solve_steady_state, solve_transient_burst,
+    DieKind, DieRect, PdnRailParams, PdnRailReport, PdnSignoffReport, ThermalPdnSignoffSuite,
+    ThermalScenario, ThermalSolveResult, TransientBurstResult, TransientSample,
+    CORE_PEAK_CURRENT_A, CORE_VDD_V, HBM4_VDD_V, INTERPOSER_H_MM, INTERPOSER_W_MM,
+    PDN_MAX_DROOP_PCT,
+};
 pub use timeline::{
     expected_unique_experts, expert_shard_bytes_per_die, simulate_decode_step,
     simulate_prompt_prefill, simulate_vision_prefill, DecodeStepReport, PromptPrefillReport,
