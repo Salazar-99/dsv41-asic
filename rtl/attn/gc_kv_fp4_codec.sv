@@ -300,14 +300,37 @@ module gc_kv_fp4_codec import gc_pkg::*; #(
   endfunction
 
   // ===========================================================================
-  // Combinational Pack Datapath (Flat Bit-Slices for Icarus/Yosys/Verilator)
+  // 3-Stage Pipelined Pack Datapath (Balanced Binary Tree + Scale + Quant)
+  // Stage 0: 32 -> 8 binary max-abs tree (2 levels)
+  // Stage 1:  8 -> 1 binary max-abs tree (3 levels) + scale compute/decode
+  // Stage 2: 32-lane parallel E2M1 quantization -> registered output
   // ===========================================================================
   logic [511:0]       in_bf16_flat;
   logic [14:0]        lane_mag_c [0:31];
+  logic [14:0]        max_l1_c   [0:15];
+  logic [14:0]        max_l2_c   [0:7];
+
+  // Stage 0 registers
+  logic               p0_valid_q;
+  kv_fp4_mode_e       p0_mode_q;
+  logic [511:0]       p0_bf16_q;
+  logic [14:0]        p0_max8_q  [0:7];
+
+  // Stage 1 combinational (8 -> 1 tree + scale) & registers
+  logic [14:0]        max_l3_c   [0:3];
+  logic [14:0]        max_l4_c   [0:1];
   logic [14:0]        pack_amax_c;
   logic [7:0]         pack_scale_byte_c;
   logic [3:0]         pack_s_man_c;
   logic signed [9:0]  pack_s_exp_c;
+
+  logic               p1_valid_q;
+  logic [511:0]       p1_bf16_q;
+  logic [7:0]         p1_scale_byte_q;
+  logic [3:0]         p1_s_man_q;
+  logic signed [9:0]  p1_s_exp_q;
+
+  // Stage 2 combinational (32-lane quant)
   logic [127:0]       pack_elems_flat;
   block32_fp4_t       pack_out_c;
 
@@ -318,34 +341,41 @@ module gc_kv_fp4_codec import gc_pkg::*; #(
     for (gi = 0; gi < 32; gi = gi + 1) begin : gen_pack_mag
       assign lane_mag_c[gi] = bf16_clean_mag(in_bf16_flat[gi*16 +: 16]);
     end
+    for (gi = 0; gi < 16; gi = gi + 1) begin : gen_max_l1
+      assign max_l1_c[gi] = (lane_mag_c[2*gi] >= lane_mag_c[2*gi+1]) ? lane_mag_c[2*gi] : lane_mag_c[2*gi+1];
+    end
+    for (gi = 0; gi < 8; gi = gi + 1) begin : gen_max_l2
+      assign max_l2_c[gi] = (max_l1_c[2*gi] >= max_l1_c[2*gi+1]) ? max_l1_c[2*gi] : max_l1_c[2*gi+1];
+    end
+    for (gi = 0; gi < 4; gi = gi + 1) begin : gen_max_l3
+      assign max_l3_c[gi] = (p0_max8_q[2*gi] >= p0_max8_q[2*gi+1]) ? p0_max8_q[2*gi] : p0_max8_q[2*gi+1];
+    end
+    for (gi = 0; gi < 2; gi = gi + 1) begin : gen_max_l4
+      assign max_l4_c[gi] = (max_l3_c[2*gi] >= max_l3_c[2*gi+1]) ? max_l3_c[2*gi] : max_l3_c[2*gi+1];
+    end
   endgenerate
 
   always @* begin
-    integer i;
-    pack_amax_c = 15'd0;
-    for (i = 0; i < 32; i = i + 1) begin
-      if (lane_mag_c[i] > pack_amax_c)
-        pack_amax_c = lane_mag_c[i];
-    end
+    pack_amax_c = (max_l4_c[0] >= max_l4_c[1]) ? max_l4_c[0] : max_l4_c[1];
 
-    if (kv_mode_i == KV_FP4_GRP32_E8M0)
+    if (p0_mode_q == KV_FP4_GRP32_E8M0)
       pack_scale_byte_c = compute_e8m0_scale(pack_amax_c);
     else
       pack_scale_byte_c = compute_e4m3_scale(pack_amax_c);
 
-    pack_s_man_c = decode_scale_man(kv_mode_i, pack_scale_byte_c);
-    pack_s_exp_c = decode_scale_exp(kv_mode_i, pack_scale_byte_c);
+    pack_s_man_c = decode_scale_man(p0_mode_q, pack_scale_byte_c);
+    pack_s_exp_c = decode_scale_exp(p0_mode_q, pack_scale_byte_c);
   end
 
   generate
     for (gi = 0; gi < 32; gi = gi + 1) begin : gen_pack_quant
       assign pack_elems_flat[gi*4 +: 4] = quantize_bf16_to_e2m1(
-        in_bf16_flat[gi*16 +: 16], pack_s_man_c, pack_s_exp_c
+        p1_bf16_q[gi*16 +: 16], p1_s_man_q, p1_s_exp_q
       );
     end
   endgenerate
 
-  assign pack_out_c = {pack_scale_byte_c, pack_elems_flat};
+  assign pack_out_c = {p1_scale_byte_q, pack_elems_flat};
 
   // ===========================================================================
   // Combinational Unpack Datapath (Flat Bit-Slices)
@@ -374,20 +404,51 @@ module gc_kv_fp4_codec import gc_pkg::*; #(
   assign unpack_out_c = unpack_bf16_flat;
 
   // ===========================================================================
-  // Registered Outputs (1-cycle latency, synchronous active-low reset)
+  // Pipeline Registers (Pack: 3-cycle latency II=1; Unpack: 1-cycle latency II=1)
   // ===========================================================================
   always_ff @(posedge clk or negedge rst_n) begin
+    integer k;
     if (!rst_n) begin
+      p0_valid_q            <= 1'b0;
+      p0_mode_q             <= KV_FP4_GRP32_E8M0;
+      p0_bf16_q             <= 512'd0;
+      for (k = 0; k < 8; k = k + 1) p0_max8_q[k] <= 15'd0;
+
+      p1_valid_q            <= 1'b0;
+      p1_bf16_q             <= 512'd0;
+      p1_scale_byte_q       <= 8'd0;
+      p1_s_man_q            <= 4'd0;
+      p1_s_exp_q            <= 10'sd0;
+
       kv_pack_out_valid_o   <= 1'b0;
       kv_fp4_out_o          <= '0;
       kv_unpack_out_valid_o <= 1'b0;
       kv_bf16_out_o         <= '0;
     end else begin
-      kv_pack_out_valid_o <= kv_pack_valid_i;
+      // Pack Stage 0
+      p0_valid_q <= kv_pack_valid_i;
       if (kv_pack_valid_i) begin
+        p0_mode_q <= kv_mode_i;
+        p0_bf16_q <= in_bf16_flat;
+        for (k = 0; k < 8; k = k + 1) p0_max8_q[k] <= max_l2_c[k];
+      end
+
+      // Pack Stage 1
+      p1_valid_q <= p0_valid_q;
+      if (p0_valid_q) begin
+        p1_bf16_q       <= p0_bf16_q;
+        p1_scale_byte_q <= pack_scale_byte_c;
+        p1_s_man_q      <= pack_s_man_c;
+        p1_s_exp_q      <= pack_s_exp_c;
+      end
+
+      // Pack Stage 2 (Output)
+      kv_pack_out_valid_o <= p1_valid_q;
+      if (p1_valid_q) begin
         kv_fp4_out_o <= pack_out_c;
       end
 
+      // Unpack Stage 0 (Output)
       kv_unpack_out_valid_o <= kv_unpack_valid_i;
       if (kv_unpack_valid_i) begin
         kv_bf16_out_o <= unpack_out_c;

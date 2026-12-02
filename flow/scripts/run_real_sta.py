@@ -107,15 +107,117 @@ MODULES: list[dict[str, Any]] = [
 ]
 
 
+def write_sram_macro_views(pdk_name: str, work_dir: Path) -> tuple[str, str]:
+    """Generate realistic FakeRAM Liberty (.lib) and LEF (.lef) views for gc_sram_1rw_16k_16b."""
+    macro_dir = work_dir / f"sram_macros_{pdk_name}"
+    macro_dir.mkdir(parents=True, exist_ok=True)
+    lib_path = macro_dir / "gc_sram_1rw_16k_16b.lib"
+    lef_path = macro_dir / "gc_sram_1rw_16k_16b.lef"
+
+    clk2q = 260.0 if pdk_name == "gt2n" else 420.0
+    setup = 50.0 if pdk_name == "gt2n" else 80.0
+    hold = 15.0 if pdk_name == "gt2n" else 25.0
+    area = 1850.0 if pdk_name == "gt2n" else 5200.0
+    cap_unit = "(1, pf)" if pdk_name == "gt2n" else "(1, ff)"
+    pin_cap = 0.002 if pdk_name == "gt2n" else 2.0
+
+    lib_txt = f"""library (gc_sram_1rw_16k_16b_lib) {{
+  delay_model : table_lookup;
+  time_unit : "1ps";
+  voltage_unit : "1V";
+  current_unit : "1mA";
+  capacitive_load_unit {cap_unit};
+  pulling_resistance_unit : "1kohm";
+  leakage_power_unit : "1pW";
+  input_threshold_pct_rise : 50;
+  input_threshold_pct_fall : 50;
+  output_threshold_pct_rise : 50;
+  output_threshold_pct_fall : 50;
+  slew_lower_threshold_pct_rise : 20;
+  slew_upper_threshold_pct_rise : 80;
+  slew_lower_threshold_pct_fall : 20;
+  slew_upper_threshold_pct_fall : 80;
+  default_max_transition : 150.0;
+  type (addr14_bus) {{ base_type : array; data_type : bit; bit_width : 14; bit_from : 13; bit_to : 0; }}
+  type (data16_bus) {{ base_type : array; data_type : bit; bit_width : 16; bit_from : 15; bit_to : 0; }}
+  cell (gc_sram_1rw_16k_16b) {{
+    area : {area};
+    dont_touch : true;
+    pin (clk) {{ direction : input; clock : true; capacitance : {pin_cap}; }}
+    pin (ce_i) {{
+      direction : input; capacitance : {pin_cap};
+      timing () {{ related_pin : "clk"; timing_type : setup_rising; rise_constraint (scalar) {{ values ("{setup}"); }} fall_constraint (scalar) {{ values ("{setup}"); }} }}
+      timing () {{ related_pin : "clk"; timing_type : hold_rising;  rise_constraint (scalar) {{ values ("{hold}"); }}  fall_constraint (scalar) {{ values ("{hold}"); }} }}
+    }}
+    pin (we_i) {{
+      direction : input; capacitance : {pin_cap};
+      timing () {{ related_pin : "clk"; timing_type : setup_rising; rise_constraint (scalar) {{ values ("{setup}"); }} fall_constraint (scalar) {{ values ("{setup}"); }} }}
+      timing () {{ related_pin : "clk"; timing_type : hold_rising;  rise_constraint (scalar) {{ values ("{hold}"); }}  fall_constraint (scalar) {{ values ("{hold}"); }} }}
+    }}
+    bus (addr_i) {{
+      bus_type : addr14_bus; direction : input; capacitance : {pin_cap};
+      timing () {{ related_pin : "clk"; timing_type : setup_rising; rise_constraint (scalar) {{ values ("{setup}"); }} fall_constraint (scalar) {{ values ("{setup}"); }} }}
+      timing () {{ related_pin : "clk"; timing_type : hold_rising;  rise_constraint (scalar) {{ values ("{hold}"); }}  fall_constraint (scalar) {{ values ("{hold}"); }} }}
+    }}
+    bus (din_i) {{
+      bus_type : data16_bus; direction : input; capacitance : {pin_cap};
+      timing () {{ related_pin : "clk"; timing_type : setup_rising; rise_constraint (scalar) {{ values ("{setup}"); }} fall_constraint (scalar) {{ values ("{setup}"); }} }}
+      timing () {{ related_pin : "clk"; timing_type : hold_rising;  rise_constraint (scalar) {{ values ("{hold}"); }}  fall_constraint (scalar) {{ values ("{hold}"); }} }}
+    }}
+    bus (dout_o) {{
+      bus_type : data16_bus; direction : output;
+      timing () {{
+        related_pin : "clk"; timing_type : rising_edge;
+        cell_rise (scalar) {{ values ("{clk2q}"); }}
+        cell_fall (scalar) {{ values ("{clk2q}"); }}
+        rise_transition (scalar) {{ values ("15.0"); }}
+        fall_transition (scalar) {{ values ("15.0"); }}
+      }}
+    }}
+  }}
+}}
+"""
+    lib_path.write_text(lib_txt)
+
+    pin_defs = [
+        "  PIN clk\n    DIRECTION INPUT ;\n    USE CLOCK ;\n  END clk",
+        "  PIN ce_i\n    DIRECTION INPUT ;\n    USE SIGNAL ;\n  END ce_i",
+        "  PIN we_i\n    DIRECTION INPUT ;\n    USE SIGNAL ;\n  END we_i",
+    ]
+    for i in range(14):
+        pin_defs.append(f"  PIN addr_i[{i}]\n    DIRECTION INPUT ;\n    USE SIGNAL ;\n  END addr_i[{i}]")
+    for i in range(16):
+        pin_defs.append(f"  PIN din_i[{i}]\n    DIRECTION INPUT ;\n    USE SIGNAL ;\n  END din_i[{i}]")
+    for i in range(16):
+        pin_defs.append(f"  PIN dout_o[{i}]\n    DIRECTION OUTPUT ;\n    USE SIGNAL ;\n  END dout_o[{i}]")
+
+    lef_txt = (
+        "VERSION 5.8 ;\n"
+        "BUSBITCHARS \"[]\" ;\n"
+        "DIVIDERCHAR \"/\" ;\n"
+        "MACRO gc_sram_1rw_16k_16b\n"
+        "  CLASS BLOCK ;\n"
+        "  ORIGIN 0 0 ;\n"
+        "  SIZE 40.0 BY 46.25 ;\n"
+        + "\n".join(pin_defs)
+        + "\nEND gc_sram_1rw_16k_16b\n"
+        "END LIBRARY\n"
+    )
+    lef_path.write_text(lef_txt)
+    return str(lib_path), str(lef_path)
+
+
 def prepare_pdk(pdk_name: str, work_dir: Path) -> dict[str, Any]:
+    sram_lib, sram_lef = write_sram_macro_views(pdk_name, work_dir)
     if pdk_name == "gt2n":
         root = Path("/tmp/gt2n/GT2N-308b221b82e19199a9691f2f78cbc7ce981481ca")
         if not root.exists():
             raise FileNotFoundError(f"GT2N PDK not found at {root}")
-        lib = root / "lib" / "tt" / "gt2_6t_w31_svt_tt_0p7v25c.lib"
+        svt_lib = root / "lib" / "tt" / "gt2_6t_w31_svt_tt_0p7v25c.lib"
+        lvt_lib = root / "lib" / "tt" / "gt2_6t_w31_lvt_tt_0p7v25c.lib"
         return {
             "name": "gt2n",
-            "label": "GT2N 2nm GAAFET (W31 SVT TT 0.7V 25C)",
+            "label": "GT2N 2nm GAAFET (W31 Multi-Vt SVT+LVT TT 0.7V 25C)",
             "period_ps": 667.0,
             "target_ghz": 1.5,
             "clock_uncertainty_ps": 25.0,
@@ -126,18 +228,25 @@ def prepare_pdk(pdk_name: str, work_dir: Path) -> dict[str, Any]:
             "clk_res": 0.04,
             "clk_cap": 0.0002,
             "tlef": str(root / "techlib" / "gt2_tech.lef"),
-            "clefs": [str(root / "lef" / "tt" / "gt2_6t_w31_svt.lef")],
-            "seq_libs": [str(lib)],
-            "comb_libs": [str(lib)],
-            "all_libs": [str(lib)],
+            "clefs": [
+                str(root / "lef" / "tt" / "gt2_6t_w31_svt.lef"),
+                str(root / "lef" / "tt" / "gt2_6t_w31_lvt.lef"),
+                sram_lef,
+            ],
+            "seq_libs": [str(svt_lib)],
+            "comb_libs": [str(lvt_lib)],
+            "all_libs": [str(svt_lib), str(lvt_lib), sram_lib],
         }
     elif pdk_name == "asap7":
         asap_root = Path("/foss/pdks/asap7/libs.ref/asap7sc7p5t")
         lib_dir = work_dir / "asap7_libs"
         lib_dir.mkdir(parents=True, exist_ok=True)
-        gz_libs = sorted((asap_root / "lib").glob("*_RVT_TT_*.lib.gz"))
+        gz_libs = sorted(
+            list((asap_root / "lib").glob("*_RVT_TT_*.lib.gz"))
+            + list((asap_root / "lib").glob("*_LVT_TT_*.lib.gz"))
+        )
         if not gz_libs:
-            raise FileNotFoundError(f"ASAP7 RVT TT libraries not found in {asap_root / 'lib'}")
+            raise FileNotFoundError(f"ASAP7 RVT/LVT TT libraries not found in {asap_root / 'lib'}")
         unpacked: list[str] = []
         seq_libs: list[str] = []
         comb_libs: list[str] = []
@@ -148,13 +257,14 @@ def prepare_pdk(pdk_name: str, work_dir: Path) -> dict[str, Any]:
                     shutil.copyfileobj(fin, fout)
             s = str(out_lib)
             unpacked.append(s)
-            if "_SEQ_" in out_lib.name:
-                seq_libs.append(s)
-            else:
-                comb_libs.append(s)
+            if "_LVT_" in out_lib.name:
+                if "_SEQ_" in out_lib.name:
+                    seq_libs.append(s)
+                else:
+                    comb_libs.append(s)
         return {
             "name": "asap7",
-            "label": "ASAP7 7nm FinFET (RVT TT 0.7V 25C)",
+            "label": "ASAP7 7nm FinFET (Multi-Vt RVT+LVT TT 0.7V 25C)",
             "period_ps": 1000.0,
             "target_ghz": 1.0,
             "clock_uncertainty_ps": 35.0,
@@ -165,10 +275,14 @@ def prepare_pdk(pdk_name: str, work_dir: Path) -> dict[str, Any]:
             "clk_res": 0.02,
             "clk_cap": 0.00018,
             "tlef": str(asap_root / "techlef" / "asap7_tech_1x_201209.lef"),
-            "clefs": [str(asap_root / "lef" / "asap7sc7p5t_28_R_1x_220121a.lef")],
+            "clefs": [
+                str(asap_root / "lef" / "asap7sc7p5t_28_R_1x_220121a.lef"),
+                str(asap_root / "lef" / "asap7sc7p5t_28_L_1x_220121a.lef"),
+                sram_lef,
+            ],
             "seq_libs": seq_libs,
             "comb_libs": comb_libs,
-            "all_libs": unpacked,
+            "all_libs": unpacked + [sram_lib],
         }
     else:
         raise ValueError(f"Unknown PDK: {pdk_name}")
@@ -189,10 +303,10 @@ def run_module_sta(
     abc_flags = " ".join(f"-liberty {lib}" for lib in pdk["comb_libs"])
     stat_flags = " ".join(f"-liberty {lib}" for lib in pdk["all_libs"])
 
-    ys_content = f"""read_slang --single-unit -I {RTL_INC} --top {name} {sv_files}
+    ys_content = f"""read_slang --single-unit -D SYNTHESIS -I {RTL_INC} --top {name} {sv_files}
 synth -top {name} -flatten
 dfflibmap {dff_flags}
-abc -D {int(pdk['period_ps'])} {abc_flags}
+abc -D {int(pdk['period_ps'])} {abc_flags} -script +strash;ifraig;scorr;dc2;dretime;strash;&get,-n;&dch,-f;&nf,{{D}};&put;buffer,-N,16;upsize,{{D}};dnsize,{{D}}
 opt_clean -purge
 stat {stat_flags}
 write_verilog -noattr {netlist}
@@ -248,6 +362,7 @@ set_clock_uncertainty {pdk['clock_uncertainty_ps']} [get_clocks clk]
 set_input_delay {pdk['io_delay_ps']} -clock clk [all_inputs -no_clocks]
 set_output_delay {pdk['io_delay_ps']} -clock clk [all_outputs]
 set_max_transition {pdk['max_transition_ps']} [current_design]
+set_max_fanout 16 [current_design]
 set_wire_rc -signal -resistance {pdk['sig_res']} -capacitance {pdk['sig_cap']}
 set_wire_rc -clock -resistance {pdk['clk_res']} -capacitance {pdk['clk_cap']}
 puts "=== PRE_REPAIR ==="
@@ -256,7 +371,9 @@ report_tns
 report_worst_slack -max
 report_worst_slack -min
 repair_design
-repair_timing -setup -hold -max_passes 3
+repair_timing -setup -max_passes 6
+catch {{ repair_timing -hold -max_buffer_percent 100 }}
+catch {{ repair_timing -hold -max_buffer_percent 100 }}
 puts "=== POST_REPAIR ==="
 report_design_area
 report_tns

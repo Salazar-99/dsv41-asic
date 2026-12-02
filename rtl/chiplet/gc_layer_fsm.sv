@@ -284,46 +284,58 @@ module gc_layer_fsm import gc_pkg::*; #(
                        (sub_r == S_IDLE_WAIT) && !boot_start_pulse_i;
 
   // ===========================================================================
-  // 3. Speculative Verification Comparator (Combinational over draft/target)
+  // 3. Speculative Verification Comparator (Parallel Prefix Tree over 8 slots)
   // ===========================================================================
-  logic [31:0] rem_tokens_w;
+  logic [31:0] rem_tokens_r;
+  logic [31:0] next_rem_tokens_r;
+  logic [3:0]  rem_clamped_r;
   logic [7:0]  ver_n_acc_w;
   logic        ver_is_eos_w;
   logic [31:0] ver_acc_u [0:8];
-  logic        ver_still_match_w;
   logic [31:0] ver_last_tok_w;
 
+  // Parallel per-slot comparisons (breaks 8-deep serial comparator chain)
+  logic [7:0]  slot_match_w;
+  logic [8:0]  slot_eos_w;
+  logic [8:0]  slot_acc_w;
+
   always @(*) begin
-    rem_tokens_w      = (req_max_new_r > tokens_emitted_r) ? (req_max_new_r - tokens_emitted_r) : 32'd0;
-    for (int j = 0; j < 9; j = j + 1) ver_acc_u[j] = 32'd0;
-    ver_n_acc_w       = 8'd1;
-    ver_still_match_w = 1'b1;
-    ver_is_eos_w      = 1'b0;
-
-    ver_acc_u[0]      = target_toks_r[0];
-    ver_last_tok_w    = target_toks_r[0];
-    if (target_toks_r[0] == EOS_TOKEN_ID) begin
-      ver_is_eos_w = 1'b1;
-    end
-
     for (int i = 0; i < 8; i = i + 1) begin
-      if ((i < k_draft_r) && ver_still_match_w && !ver_is_eos_w && ((i + 1) < rem_tokens_w)) begin
-        if (draft_toks_r[i] == target_toks_r[i]) begin
-          ver_acc_u[i + 1] = target_toks_r[i + 1];
-          ver_n_acc_w      = i[7:0] + 8'd2;
-          ver_last_tok_w   = target_toks_r[i + 1];
-          if (target_toks_r[i + 1] == EOS_TOKEN_ID) begin
-            ver_is_eos_w = 1'b1;
-          end
-        end else begin
-          ver_still_match_w = 1'b0;
-        end
-      end
+      slot_match_w[i] = (draft_toks_r[i] == target_toks_r[i]) &&
+                        (i[3:0] < k_draft_r) &&
+                        ((i[3:0] + 4'd1) < rem_clamped_r);
+    end
+    for (int i = 0; i < 9; i = i + 1) begin
+      slot_eos_w[i] = (target_toks_r[i] == EOS_TOKEN_ID);
     end
 
-    if ((tokens_emitted_r + {24'd0, ver_n_acc_w}) >= req_max_new_r) begin
-      ver_is_eos_w = 1'b1;
+    // Parallel prefix-AND for accepted slots (depth <= 4 gates)
+    slot_acc_w[0] = 1'b1;
+    slot_acc_w[1] = slot_match_w[0] & ~slot_eos_w[0];
+    slot_acc_w[2] = slot_acc_w[1]   & slot_match_w[1] & ~slot_eos_w[1];
+    slot_acc_w[3] = slot_acc_w[2]   & slot_match_w[2] & ~slot_eos_w[2];
+    slot_acc_w[4] = slot_acc_w[3]   & slot_match_w[3] & ~slot_eos_w[3];
+    slot_acc_w[5] = slot_acc_w[4]   & slot_match_w[4] & ~slot_eos_w[4];
+    slot_acc_w[6] = slot_acc_w[5]   & slot_match_w[5] & ~slot_eos_w[5];
+    slot_acc_w[7] = slot_acc_w[6]   & slot_match_w[6] & ~slot_eos_w[6];
+    slot_acc_w[8] = slot_acc_w[7]   & slot_match_w[7] & ~slot_eos_w[7];
+
+    for (int j = 0; j < 9; j = j + 1) begin
+      ver_acc_u[j] = slot_acc_w[j] ? target_toks_r[j] : 32'd0;
     end
+
+    // Priority encode highest accepted slot
+    if      (slot_acc_w[8]) begin ver_n_acc_w = 8'd9; ver_last_tok_w = target_toks_r[8]; end
+    else if (slot_acc_w[7]) begin ver_n_acc_w = 8'd8; ver_last_tok_w = target_toks_r[7]; end
+    else if (slot_acc_w[6]) begin ver_n_acc_w = 8'd7; ver_last_tok_w = target_toks_r[6]; end
+    else if (slot_acc_w[5]) begin ver_n_acc_w = 8'd6; ver_last_tok_w = target_toks_r[5]; end
+    else if (slot_acc_w[4]) begin ver_n_acc_w = 8'd5; ver_last_tok_w = target_toks_r[4]; end
+    else if (slot_acc_w[3]) begin ver_n_acc_w = 8'd4; ver_last_tok_w = target_toks_r[3]; end
+    else if (slot_acc_w[2]) begin ver_n_acc_w = 8'd3; ver_last_tok_w = target_toks_r[2]; end
+    else if (slot_acc_w[1]) begin ver_n_acc_w = 8'd2; ver_last_tok_w = target_toks_r[1]; end
+    else                    begin ver_n_acc_w = 8'd1; ver_last_tok_w = target_toks_r[0]; end
+
+    ver_is_eos_w = |(slot_acc_w & slot_eos_w) || ({4'd0, rem_clamped_r} <= ver_n_acc_w);
   end
 
   wire [287:0] ver_acc_packed = {
@@ -331,14 +343,30 @@ module gc_layer_fsm import gc_pkg::*; #(
     ver_acc_u[4], ver_acc_u[3], ver_acc_u[2], ver_acc_u[1], ver_acc_u[0]
   };
 
-  logic [31:0] rem_for_draft_w;
+  // Carry-select 8-bit add onto 32-bit counters (pre-computes [31:8]+1 in parallel with ver_n_acc_w)
+  wire [8:0]  cur_pos_lo_sum   = {1'b0, cur_pos_r[7:0]}        + {1'b0, ver_n_acc_w};
+  wire [23:0] cur_pos_hi_p1    = cur_pos_r[31:8]               + 24'd1;
+  wire [31:0] cur_pos_next_w   = {cur_pos_lo_sum[8] ? cur_pos_hi_p1 : cur_pos_r[31:8], cur_pos_lo_sum[7:0]};
+
+  wire [8:0]  kv_pos_lo_sum    = {1'b0, kv_commit_pos_r[7:0]}  + {1'b0, ver_n_acc_w};
+  wire [23:0] kv_pos_hi_p1     = kv_commit_pos_r[31:8]         + 24'd1;
+  wire [31:0] kv_pos_next_w    = {kv_pos_lo_sum[8] ? kv_pos_hi_p1 : kv_commit_pos_r[31:8], kv_pos_lo_sum[7:0]};
+
+  wire [8:0]  tok_emit_lo_sum  = {1'b0, tokens_emitted_r[7:0]} + {1'b0, ver_n_acc_w};
+  wire [23:0] tok_emit_hi_p1   = tokens_emitted_r[31:8]        + 24'd1;
+  wire [31:0] tok_emit_next_w  = {tok_emit_lo_sum[8] ? tok_emit_hi_p1 : tokens_emitted_r[31:8], tok_emit_lo_sum[7:0]};
+
+  wire [8:0]  rem_lo_diff      = {1'b0, rem_tokens_r[7:0]}     - {1'b0, ver_n_acc_w};
+  wire [23:0] rem_hi_m1        = rem_tokens_r[31:8]            - 24'd1;
+  wire [31:0] rem_next_w       = (rem_tokens_r[31:8] == 24'd0 && rem_lo_diff[8]) ? 32'd0 :
+                                 {rem_lo_diff[8] ? rem_hi_m1 : rem_tokens_r[31:8], rem_lo_diff[7:0]};
+
   logic [3:0]  next_k_draft_w;
   always @(*) begin
-    rem_for_draft_w = (req_max_new_r > tokens_emitted_r) ? (req_max_new_r - tokens_emitted_r) : 32'd0;
-    if (rem_for_draft_w > EFF_DSPARK_BLK)
+    if (rem_clamped_r > EFF_DSPARK_BLK[3:0])
       next_k_draft_w = EFF_DSPARK_BLK[3:0];
-    else if (rem_for_draft_w > 32'd1)
-      next_k_draft_w = rem_for_draft_w[3:0] - 4'd1;
+    else if (rem_clamped_r > 4'd1)
+      next_k_draft_w = rem_clamped_r - 4'd1;
     else
       next_k_draft_w = 4'd1;
   end
@@ -593,6 +621,9 @@ module gc_layer_fsm import gc_pkg::*; #(
       tok_batch_r           <= '0;
       next_is_eos_r         <= 1'b0;
       next_tokens_emitted_r <= 32'd0;
+      rem_tokens_r          <= 32'd0;
+      next_rem_tokens_r     <= 32'd0;
+      rem_clamped_r         <= 4'd0;
       hidden_vec_r          <= {16'h3F80, 16'h3F80, 16'h3F80, 16'h3F80};
 
       cmd_issued_r          <= 1'b0;
@@ -681,6 +712,9 @@ module gc_layer_fsm import gc_pkg::*; #(
               cur_pos_r        <= (rank_id_i == 2'd0) ? req_start_pos_r : coll_bcast_payload_i[63:32];
               kv_commit_pos_r  <= (rank_id_i == 2'd0) ? req_start_pos_r : coll_bcast_payload_i[63:32];
               tokens_emitted_r <= 32'd0;
+              rem_tokens_r     <= (rank_id_i == 2'd0) ? req_max_new_r : coll_bcast_payload_i[127:96];
+              rem_clamped_r    <= (((rank_id_i == 2'd0) ? req_max_new_r : coll_bcast_payload_i[127:96]) >= 32'd15) ?
+                                  4'd15 : ((rank_id_i == 2'd0) ? req_max_new_r[3:0] : coll_bcast_payload_i[99:96]);
               step_idx_r       <= 32'd0;
               step_start_cyc_r <= cycle_cnt_r;
               active_m_r       <= 8'd1;
@@ -1009,8 +1043,8 @@ module gc_layer_fsm import gc_pkg::*; #(
         end
 
         S_VER_COMPARE: begin
-          cur_pos_r             <= cur_pos_r + {24'd0, ver_n_acc_w};
-          kv_commit_pos_r       <= kv_commit_pos_r + {24'd0, ver_n_acc_w};
+          cur_pos_r             <= cur_pos_next_w;
+          kv_commit_pos_r       <= kv_pos_next_w;
           if (ver_n_acc_w < ({4'd0, k_draft_r} + 8'd1)) begin
             kv_rollback_pulse_r <= 1'b1;
             kv_rollback_cnt_r   <= ({4'd0, k_draft_r} + 8'd1) - ver_n_acc_w;
@@ -1021,11 +1055,12 @@ module gc_layer_fsm import gc_pkg::*; #(
 
           anchor_tok_r          <= ver_last_tok_w;
           next_is_eos_r         <= ver_is_eos_w;
-          next_tokens_emitted_r <= tokens_emitted_r + {24'd0, ver_n_acc_w};
+          next_tokens_emitted_r <= tok_emit_next_w;
+          next_rem_tokens_r     <= rem_next_w;
 
           tok_batch_r.seq_id      <= req_seq_id_r;
           tok_batch_r.step_idx    <= step_idx_r;
-          tok_batch_r.new_pos     <= cur_pos_r + {24'd0, ver_n_acc_w};
+          tok_batch_r.new_pos     <= cur_pos_next_w;
           tok_batch_r.n_accepted  <= ver_n_acc_w;
           tok_batch_r.is_eos      <= ver_is_eos_w;
           tok_batch_r.step_cycles <= cycle_cnt_r[22:0] - step_start_cyc_r[22:0];
@@ -1056,18 +1091,20 @@ module gc_layer_fsm import gc_pkg::*; #(
             coll_issued_r    <= 1'b0;
             coll_tag_cnt_r   <= coll_tag_cnt_r + 8'd1;
             tokens_emitted_r <= next_tokens_emitted_r;
+            rem_tokens_r     <= next_rem_tokens_r;
+            rem_clamped_r    <= (next_rem_tokens_r >= 32'd15) ? 4'd15 : next_rem_tokens_r[3:0];
             step_idx_r       <= step_idx_r + 32'd1;
             step_start_cyc_r <= cycle_cnt_r;
 
-            if (next_is_eos_r || (next_tokens_emitted_r >= req_max_new_r)) begin
+            if (next_is_eos_r || (next_rem_tokens_r == 32'd0)) begin
               phase_r <= FSM_REQ_COMPLETE;
               sub_r   <= S_COMPLETE_BARR;
             end else begin
               phase_r <= FSM_DSPARK_DRAFT;
-              if ((req_max_new_r - next_tokens_emitted_r) > EFF_DSPARK_BLK)
+              if (next_rem_tokens_r > EFF_DSPARK_BLK)
                 k_draft_r <= EFF_DSPARK_BLK[3:0];
-              else if ((req_max_new_r - next_tokens_emitted_r) > 32'd1)
-                k_draft_r <= (req_max_new_r - next_tokens_emitted_r) - 4'd1;
+              else if (next_rem_tokens_r > 32'd1)
+                k_draft_r <= next_rem_tokens_r[3:0] - 4'd1;
               else
                 k_draft_r <= 4'd1;
               mtp_idx_r    <= 4'd0;

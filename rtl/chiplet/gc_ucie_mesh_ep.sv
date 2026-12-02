@@ -13,6 +13,7 @@
 `define GC_UCIE_MESH_EP_SV
 
 `include "gc_pkg.sv"
+`include "gc_fp_pipe.sv"
 
 module gc_ucie_mesh_ep import gc_pkg::*; #(
   parameter int unsigned SHARD_LANES = 4  // 4 BF16 lanes per shard (64b/shard)
@@ -474,9 +475,48 @@ module gc_ucie_mesh_ep import gc_pkg::*; #(
   wire [223:0] cx_pay_flat = cx_rx_flit_r.payload;
   wire [223:0] cy_pay_flat = cy_rx_flit_r.payload;
 
-  wire [63:0] x_red_lo   = bf16x4_add(c_shards_r[my_col_lo], cx_pay_flat[63:0]);
-  wire [63:0] x_red_hi   = bf16x4_add(c_shards_r[my_col_hi], cx_pay_flat[127:64]);
-  wire [63:0] y_red_mine = bf16x4_add(c_shards_r[rank_id_i], cy_pay_flat[63:0]);
+  // 2-Stage Pipelined BF16 Collective Reduction Engine (8 shared gc_bf16_add_pipe lanes)
+  logic        c_red_busy_r;
+  logic        x_rx_consume, y_rx_consume;
+  wire         red_x_start_w = x_rx_consume && (c_op_r == UCIE_OP_REDUCE_SCATTER_BF16);
+  wire         red_y_start_w = y_rx_consume && (c_op_r == UCIE_OP_REDUCE_SCATTER_BF16);
+  wire         red_start_w   = red_x_start_w || red_y_start_w;
+
+  wire [63:0]  red_lo_a_w    = red_y_start_w ? c_shards_r[rank_id_i] : c_shards_r[my_col_lo];
+  wire [63:0]  red_lo_b_w    = red_y_start_w ? cy_pay_flat[63:0]     : cx_pay_flat[63:0];
+  wire [63:0]  red_hi_a_w    = c_shards_r[my_col_hi];
+  wire [63:0]  red_hi_b_w    = cx_pay_flat[127:64];
+
+  logic [3:0]  red_lo_vld_w;
+  logic [3:0]  red_hi_vld_w;
+  logic [63:0] red_lo_sum_w;
+  logic [63:0] red_hi_sum_w;
+
+  genvar gl;
+  generate
+    for (gl = 0; gl < 4; gl = gl + 1) begin : gen_red_pipe
+      gc_bf16_add_pipe u_add_lo (
+        .clk         (clk),
+        .rst_n       (rst_n),
+        .in_valid_i  (red_start_w),
+        .a_i         (red_lo_a_w[gl*16 +: 16]),
+        .b_i         (red_lo_b_w[gl*16 +: 16]),
+        .out_valid_o (red_lo_vld_w[gl]),
+        .sum_o       (red_lo_sum_w[gl*16 +: 16])
+      );
+      gc_bf16_add_pipe u_add_hi (
+        .clk         (clk),
+        .rst_n       (rst_n),
+        .in_valid_i  (red_x_start_w),
+        .a_i         (red_hi_a_w[gl*16 +: 16]),
+        .b_i         (red_hi_b_w[gl*16 +: 16]),
+        .out_valid_o (red_hi_vld_w[gl]),
+        .sum_o       (red_hi_sum_w[gl*16 +: 16])
+      );
+    end
+  endgenerate
+
+  wire red_done_w = red_lo_vld_w[0];
 
   wire [15:0] cx_peer_logit = cx_pay_flat[15:0];
   wire [31:0] cx_peer_tok   = cx_pay_flat[47:16];
@@ -486,18 +526,21 @@ module gc_ucie_mesh_ep import gc_pkg::*; #(
   wire cx_peer_wins = bf16_better(cx_peer_logit, cx_peer_tok, c_logit_r, c_tok_id_r);
   wire cy_peer_wins = bf16_better(cy_peer_logit, cy_peer_tok, c_logit_r, c_tok_id_r);
 
-  logic x_rx_consume, y_rx_consume;
   logic next_tx_sent_x, next_rx_got_x;
   logic next_tx_sent_y, next_rx_got_y;
 
-  assign x_rx_consume   = (c_state_r == C_PHASE_X) && !c_rx_got_r && cx_rx_vld_r &&
+  assign x_rx_consume   = (c_state_r == C_PHASE_X) && !c_rx_got_r && !c_red_busy_r && cx_rx_vld_r &&
                           (cx_rx_flit_r.op == c_op_r);
-  assign y_rx_consume   = (c_state_r == C_PHASE_Y) && !c_rx_got_r && cy_rx_vld_r &&
+  assign y_rx_consume   = (c_state_r == C_PHASE_Y) && !c_rx_got_r && !c_red_busy_r && cy_rx_vld_r &&
                           (cy_rx_flit_r.op == c_op_r);
   assign next_tx_sent_x = c_tx_sent_r || coll_x_req_gnt;
-  assign next_rx_got_x  = c_rx_got_r  || x_rx_consume;
+  assign next_rx_got_x  = c_rx_got_r  ||
+                          (x_rx_consume && (c_op_r != UCIE_OP_REDUCE_SCATTER_BF16)) ||
+                          ((c_state_r == C_PHASE_X) && c_red_busy_r && red_done_w);
   assign next_tx_sent_y = c_tx_sent_r || coll_y_req_gnt;
-  assign next_rx_got_y  = c_rx_got_r  || y_rx_consume;
+  assign next_rx_got_y  = c_rx_got_r  ||
+                          (y_rx_consume && (c_op_r != UCIE_OP_REDUCE_SCATTER_BF16)) ||
+                          ((c_state_r == C_PHASE_Y) && c_red_busy_r && red_done_w);
 
   // ===========================================================================
   // 6. Sequential Logic: RX Buffers, TX Buffers, and Collective State Machine
@@ -524,6 +567,7 @@ module gc_ucie_mesh_ep import gc_pkg::*; #(
       c_tag_r       <= 8'd0;
       c_tx_sent_r   <= 1'b0;
       c_rx_got_r    <= 1'b0;
+      c_red_busy_r  <= 1'b0;
       c_shards_r[0] <= 64'd0;
       c_shards_r[1] <= 64'd0;
       c_shards_r[2] <= 64'd0;
@@ -640,8 +684,7 @@ module gc_ucie_mesh_ep import gc_pkg::*; #(
           if (x_rx_consume) begin
             case (c_op_r)
               UCIE_OP_REDUCE_SCATTER_BF16: begin
-                c_shards_r[my_col_lo] <= x_red_lo;
-                c_shards_r[my_col_hi] <= x_red_hi;
+                c_red_busy_r <= 1'b1;
               end
               UCIE_OP_ALL_GATHER_BF16: begin
                 c_shards_r[x_peer_rank] <= cx_pay_flat[63:0];
@@ -659,6 +702,11 @@ module gc_ucie_mesh_ep import gc_pkg::*; #(
               end
               default: ;
             endcase
+          end
+          if (c_red_busy_r && red_done_w) begin
+            c_shards_r[my_col_lo] <= red_lo_sum_w;
+            c_shards_r[my_col_hi] <= red_hi_sum_w;
+            c_red_busy_r          <= 1'b0;
           end
 
           if (next_tx_sent_x && next_rx_got_x) begin
@@ -680,7 +728,7 @@ module gc_ucie_mesh_ep import gc_pkg::*; #(
           if (y_rx_consume) begin
             case (c_op_r)
               UCIE_OP_REDUCE_SCATTER_BF16: begin
-                c_shards_r[rank_id_i] <= y_red_mine;
+                c_red_busy_r <= 1'b1;
               end
               UCIE_OP_ALL_GATHER_BF16: begin
                 c_shards_r[peer_row_lo] <= cy_pay_flat[63:0];
@@ -699,6 +747,10 @@ module gc_ucie_mesh_ep import gc_pkg::*; #(
               end
               default: ;
             endcase
+          end
+          if (c_red_busy_r && red_done_w) begin
+            c_shards_r[rank_id_i] <= red_lo_sum_w;
+            c_red_busy_r          <= 1'b0;
           end
 
           if (next_tx_sent_y && next_rx_got_y) begin

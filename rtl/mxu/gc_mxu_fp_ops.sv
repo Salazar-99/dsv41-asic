@@ -420,4 +420,218 @@ module gc_int42_scale_to_fp32_rne import gc_pkg::*; (
   end
 endmodule
 
+// =============================================================================
+// 5. 2-Stage Pipelined Signed 42-bit Integer * 2^(exp_i) -> IEEE-754 FP32 (RNE)
+//    Breaks the 42-bit abs + LZD + barrel-shift + RNE path for 1.5 GHz closure.
+// =============================================================================
+module gc_int42_scale_to_fp32_pipe import gc_pkg::*; (
+  input  logic               clk,
+  input  logic               rst_n,
+  input  logic               en_i,
+  input  logic signed [41:0] sum_i,
+  input  logic signed [10:0] exp_i,
+  output fp32_t              out_o
+);
+  // Stage 0: abs(sum_i) + 42-bit MSB priority encoder
+  logic               s0_zero_q, s0_sign_q;
+  logic [41:0]        s0_mag_q;
+  logic [5:0]         s0_msb_q;
+  logic signed [10:0] s0_exp_q;
+
+  logic        sign_c;
+  logic [41:0] mag_c;
+  logic [5:0]  msb_c;
+  logic        msb_found_c;
+  integer      j;
+
+  always @(*) begin
+    sign_c = sum_i[41];
+    mag_c  = sign_c ? (~sum_i + 42'd1) : sum_i;
+    msb_c       = 6'd0;
+    msb_found_c = 1'b0;
+    for (j = 41; j >= 0; j = j - 1) begin
+      if (!msb_found_c && mag_c[j]) begin
+        msb_c       = j[5:0];
+        msb_found_c = 1'b1;
+      end
+    end
+  end
+
+  // Stage 1: Normalize shift + Normal/Subnormal RNE round & pack
+  logic [41:0]        aligned;
+  logic signed [10:0] fp_exp;
+  logic               lsb_b, guard_b, round_b, sticky_b, round_up;
+  logic [24:0]        mant_rnd;
+  logic signed [10:0] final_e;
+  logic [22:0]        final_f;
+  logic signed [10:0] sub_sh;
+  logic [41:0]        sub_raw, sub_mask;
+  logic               sub_sticky_lo, sub_rup;
+  logic [24:0]        sub_rnd;
+  fp32_t              out_s1_c;
+
+  always @(*) begin
+    aligned  = s0_mag_q << (6'd41 - s0_msb_q);
+    fp_exp   = s0_exp_q + $signed({5'd0, s0_msb_q}) + 11'sd127;
+
+    lsb_b    = aligned[18];
+    guard_b  = aligned[17];
+    round_b  = aligned[16];
+    sticky_b = |aligned[15:0];
+    round_up = guard_b && (round_b || sticky_b || lsb_b);
+    mant_rnd = {1'b0, aligned[41:18]} + {24'd0, round_up};
+
+    if (mant_rnd[24]) begin
+      final_e = fp_exp + 11'sd1;
+      final_f = mant_rnd[23:1];
+    end else begin
+      final_e = fp_exp;
+      final_f = mant_rnd[22:0];
+    end
+
+    sub_sh        = 11'sd1 - fp_exp;
+    sub_raw       = 42'd0;
+    sub_mask      = 42'd0;
+    sub_sticky_lo = 1'b0;
+    sub_rup       = 1'b0;
+    sub_rnd       = 25'd0;
+
+    if (sub_sh > 11'sd0 && sub_sh < 11'sd26) begin
+      sub_raw       = aligned >> sub_sh[4:0];
+      sub_mask      = (42'd1 << sub_sh[4:0]) - 42'd1;
+      sub_sticky_lo = |(aligned & sub_mask);
+      sub_rup       = sub_raw[17] && (sub_raw[16] || (|sub_raw[15:0]) || sub_sticky_lo || sub_raw[18]);
+      sub_rnd       = {1'b0, sub_raw[41:18]} + {24'd0, sub_rup};
+    end
+
+    if (s0_zero_q) begin
+      out_s1_c = 32'h0000_0000;
+    end else if (fp_exp >= 11'sd1) begin
+      if (final_e >= 11'sd255)
+        out_s1_c = {s0_sign_q, 8'hFF, 23'd0};
+      else
+        out_s1_c = {s0_sign_q, final_e[7:0], final_f};
+    end else if (sub_sh < 11'sd26) begin
+      if (sub_rnd[23])
+        out_s1_c = {s0_sign_q, 8'd1, sub_rnd[22:0]};
+      else
+        out_s1_c = {s0_sign_q, 8'd0, sub_rnd[22:0]};
+    end else begin
+      out_s1_c = {s0_sign_q, 31'd0};
+    end
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      s0_zero_q <= 1'b1;
+      s0_sign_q <= 1'b0;
+      s0_mag_q  <= 42'd0;
+      s0_msb_q  <= 6'd0;
+      s0_exp_q  <= 11'sd0;
+      out_o     <= 32'd0;
+    end else if (en_i) begin
+      s0_zero_q <= (sum_i == 42'sd0);
+      s0_sign_q <= sign_c;
+      s0_mag_q  <= mag_c;
+      s0_msb_q  <= msb_c;
+      s0_exp_q  <= exp_i;
+      out_o     <= out_s1_c;
+    end
+  end
+endmodule
+
+// =============================================================================
+// 6. 2-Stage Pipelined BF16 x BF16 -> FP32 Multiplier (1.5 GHz)
+// =============================================================================
+module gc_bf16_mul_fp32_pipe import gc_pkg::*; (
+  input  logic  clk,
+  input  logic  rst_n,
+  input  logic  en_i,
+  input  bf16_t a_i,
+  input  bf16_t b_i,
+  output fp32_t prod_o
+);
+  logic               s0_ps_q, s0_nan_q, s0_inf_q, s0_zero_q;
+  logic [15:0]        s0_pman_q;
+  logic signed [10:0] s0_esum_q;
+
+  logic sa, sb, a_nan, b_nan, a_inf, b_inf, a_zero, b_zero;
+  logic [7:0] ea, eb;
+  logic [6:0] ma, mb;
+  logic [2:0] lza, lzb;
+  logic fnda, fndb;
+  logic [7:0] sig_a, sig_b;
+  logic signed [10:0] ea_eff, eb_eff;
+  integer k;
+
+  always @(*) begin
+    sa = a_i[15]; ea = a_i[14:7]; ma = a_i[6:0];
+    sb = b_i[15]; eb = b_i[14:7]; mb = b_i[6:0];
+    a_nan  = (ea == 8'hFF) && (ma != 7'd0);
+    b_nan  = (eb == 8'hFF) && (mb != 7'd0);
+    a_inf  = (ea == 8'hFF) && (ma == 7'd0);
+    b_inf  = (eb == 8'hFF) && (mb == 7'd0);
+    a_zero = (ea == 8'd0)  && (ma == 7'd0);
+    b_zero = (eb == 8'd0)  && (mb == 7'd0);
+    lza = 3'd0; fnda = 1'b0;
+    for (k = 6; k >= 0; k = k - 1) if (!fnda && ma[k]) begin lza = 3'd6 - k[2:0]; fnda = 1'b1; end
+    lzb = 3'd0; fndb = 1'b0;
+    for (k = 6; k >= 0; k = k - 1) if (!fndb && mb[k]) begin lzb = 3'd6 - k[2:0]; fndb = 1'b1; end
+    sig_a  = (ea == 8'd0) ? ({1'b0, ma} << (lza + 3'd1)) : {1'b1, ma};
+    ea_eff = (ea == 8'd0) ? -$signed({8'd0, lza}) : $signed({3'b000, ea});
+    sig_b  = (eb == 8'd0) ? ({1'b0, mb} << (lzb + 3'd1)) : {1'b1, mb};
+    eb_eff = (eb == 8'd0) ? -$signed({8'd0, lzb}) : $signed({3'b000, eb});
+  end
+
+  logic [22:0] norm_frac;
+  logic signed [10:0] p_exp, sub_sh;
+  logic [26:0] sub_pre, sub_raw, sub_mask;
+  logic sub_sticky, sub_rup;
+  logic [24:0] sub_rnd;
+  fp32_t prod_s1_c;
+
+  always @(*) begin
+    if (s0_pman_q[15]) begin
+      norm_frac = {s0_pman_q[14:0], 8'd0};
+      p_exp     = s0_esum_q - 11'sd126;
+    end else begin
+      norm_frac = {s0_pman_q[13:0], 9'd0};
+      p_exp     = s0_esum_q - 11'sd127;
+    end
+    sub_sh = 11'sd1 - p_exp;
+    sub_pre = {1'b1, norm_frac, 3'b000};
+    sub_raw = 27'd0; sub_mask = 27'd0; sub_sticky = 1'b0; sub_rup = 1'b0; sub_rnd = 25'd0;
+    if (sub_sh > 11'sd0 && sub_sh < 11'sd26) begin
+      sub_raw    = sub_pre >> sub_sh[4:0];
+      sub_mask   = (27'd1 << sub_sh[4:0]) - 27'd1;
+      sub_sticky = |(sub_pre & sub_mask);
+      sub_rup    = sub_raw[2] && (sub_raw[1] || sub_raw[0] || sub_sticky || sub_raw[3]);
+      sub_rnd    = {1'b0, sub_raw[26:3]} + {24'd0, sub_rup};
+    end
+    if (s0_nan_q)                   prod_s1_c = 32'h7FC0_0000;
+    else if (s0_inf_q)              prod_s1_c = {s0_ps_q, 8'hFF, 23'd0};
+    else if (s0_zero_q)             prod_s1_c = {s0_ps_q, 31'd0};
+    else if (p_exp >= 11'sd255)     prod_s1_c = {s0_ps_q, 8'hFF, 23'd0};
+    else if (p_exp >= 11'sd1)       prod_s1_c = {s0_ps_q, p_exp[7:0], norm_frac};
+    else if (sub_sh < 11'sd26)      prod_s1_c = sub_rnd[23] ? {s0_ps_q, 8'd1, sub_rnd[22:0]} : {s0_ps_q, 8'd0, sub_rnd[22:0]};
+    else                            prod_s1_c = {s0_ps_q, 31'd0};
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      s0_ps_q <= 1'b0; s0_nan_q <= 1'b0; s0_inf_q <= 1'b0; s0_zero_q <= 1'b1;
+      s0_pman_q <= 16'd0; s0_esum_q <= 11'sd0;
+      prod_o <= 32'd0;
+    end else if (en_i) begin
+      s0_ps_q   <= sa ^ sb;
+      s0_nan_q  <= a_nan || b_nan || (a_inf && b_zero) || (b_inf && a_zero);
+      s0_inf_q  <= a_inf || b_inf;
+      s0_zero_q <= a_zero || b_zero;
+      s0_pman_q <= sig_a * sig_b;
+      s0_esum_q <= ea_eff + eb_eff;
+      prod_o    <= prod_s1_c;
+    end
+  end
+endmodule
+
 `endif // GC_MXU_FP_OPS_SV

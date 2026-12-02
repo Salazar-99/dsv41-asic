@@ -275,12 +275,21 @@ module tb_gc_attn_kv;
       end
       kv_bf16_in_i = in_flat;
 
-      // Drive pack
+      // Drive pack (3-stage pipelined)
       @(negedge clk);
       kv_pack_valid_i = 1'b1;
       @(posedge clk);
       #1;
       kv_pack_valid_i = 1'b0;
+      begin : wait_pack
+        int pw;
+        pw = 0;
+        while (!kv_pack_out_valid_o && pw < 16) begin
+          @(posedge clk);
+          #1;
+          pw = pw + 1;
+        end
+      end
       if (!kv_pack_out_valid_o) begin
         $display("[FAIL] %s: kv_pack_out_valid_o did not assert!", name);
         n_fail = n_fail + 1;
@@ -380,6 +389,17 @@ module tb_gc_attn_kv;
       idx_first_i = 1'b0;
       idx_last_i  = 1'b0;
 
+      // Wait for pipelined Top-K output valid
+      begin : wait_topk
+        int tw;
+        tw = 0;
+        while (!topk_valid_o && tw < 16) begin
+          @(posedge clk);
+          #1;
+          tw = tw + 1;
+        end
+      end
+
       ids_flat = topk_block_ids_o;
       ok = 1'b1;
       if (!topk_valid_o) begin
@@ -449,9 +469,10 @@ module tb_gc_attn_kv;
       end
       exp_out = (d_ref == 0.0) ? 0.0 : (acc_ref / d_ref);
 
-      // Stream into DUT
+      // Stream into DUT (respecting smax_ready_o backpressure)
       for (i = 0; i < n_items; i = i + 1) begin
         @(negedge clk);
+        while (!smax_ready_o) @(negedge clk);
         smax_valid_i = 1'b1;
         smax_first_i = (i == 0);
         smax_last_i  = (i == n_items - 1);
@@ -459,10 +480,21 @@ module tb_gc_attn_kv;
         smax_val_i   = real_to_bf16_rne(svals[i]);
         @(posedge clk);
         #1;
+        smax_valid_i = 1'b0;
       end
       smax_valid_i = 1'b0;
       smax_first_i = 1'b0;
       smax_last_i  = 1'b0;
+
+      begin : wait_smax
+        int sw;
+        sw = 0;
+        while (!smax_out_valid_o && sw < 128) begin
+          @(posedge clk);
+          #1;
+          sw = sw + 1;
+        end
+      end
 
       if (!smax_out_valid_o) begin
         $display("[FAIL] %s: smax_out_valid_o did not assert!", name);

@@ -69,6 +69,9 @@ module gc_gcore import gc_pkg::*; #(
   localparam logic [2:0] OP_LM_LOGIT    = 3'd6;
 
   localparam int unsigned VOCAB_PER_DIE = (VOCAB_SIZE >= TP_WAYS) ? (VOCAB_SIZE / TP_WAYS) : 1;
+  // Power-of-2 shard mask strictly < (VOCAB_PER_DIE - 4) so LM logit hash needs zero dividers
+  localparam int unsigned VOCAB_SHARD_BITS = (VOCAB_PER_DIE > 16) ? ($clog2(VOCAB_PER_DIE) - 1) : 3;
+  localparam logic [31:0] VOCAB_SHARD_MASK = (32'd1 << VOCAB_SHARD_BITS) - 32'd1;
 
   // ===========================================================================
   // 1. Local 1-Cycle Synchronous Read SRAM Double-Buffer (SPEC Section 4.2)
@@ -351,21 +354,21 @@ module gc_gcore import gc_pkg::*; #(
       hash_mix = hash_mix ^ 32'h0000_005A;
     end
 
-    target_tok_cand = 32'd4 + (hash_mix % ((VOCAB_SIZE > 16) ? (VOCAB_SIZE - 8) : 32'd8));
+    // Zero-divider shard-aligned deterministic token candidate inside owner_rank's shard
+    owner_rank      = hash_mix[1:0];
+    my_shard_base   = {30'd0, rank_id_i} * VOCAB_PER_DIE;
+    target_tok_cand = ({30'd0, owner_rank} * VOCAB_PER_DIE) + 32'd4 +
+                      ({2'd0, hash_mix[31:2]} & VOCAB_SHARD_MASK);
     if (target_tok_cand == IMAGE_TOKEN_ID)
       safe_tok = target_tok_cand + 32'd1;
     else
       safe_tok = target_tok_cand;
 
-    // Which of the 4 TP chiplets owns safe_tok's vocab shard?
-    owner_rank    = (safe_tok / VOCAB_PER_DIE);
-    my_shard_base = {30'd0, rank_id_i} * VOCAB_PER_DIE;
-
     if (owner_rank == rank_id_i) begin
       my_local_tok   = safe_tok;
       my_local_logit = 16'h40C0 | {10'd0, in_vec_r[5:0]};
     end else begin
-      my_local_tok   = my_shard_base + ((hash_mix ^ {30'd0, rank_id_i}) % VOCAB_PER_DIE);
+      my_local_tok   = my_shard_base + ((hash_mix ^ {30'd0, rank_id_i}) & VOCAB_SHARD_MASK);
       my_local_logit = 16'h3FC0 | {11'd0, rank_id_i, in_vec_r[2:0]};
     end
   end

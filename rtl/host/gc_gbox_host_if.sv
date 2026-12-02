@@ -162,10 +162,16 @@ module gc_gbox_host_if import gc_pkg::*; #(
   req_fsm_e          req_state_q;
   gc_host_req_desc_t req_desc_q;
   logic [15:0]       next_req_head;
+  logic [63:0]       m_dma_rd_addr_q;
+  logic [41:0]       req_base_hi_p1_q;
+
+  // 16-bit add on bits [21:6] + 1-bit carry-select on precomputed [63:22]+1
+  logic [16:0]       req_addr_mid_sum;
+  assign req_addr_mid_sum = {1'b0, req_ring_base_q[21:6]} + {1'b0, req_head_q};
 
   assign next_req_head    = (req_head_q == RING_LAST_IDX) ? 16'd0 : (req_head_q + 16'd1);
   assign m_dma_rd_valid_o = (req_state_q == REQ_DMA_ADDR);
-  assign m_dma_rd_addr_o  = req_ring_base_q + {42'd0, req_head_q, 6'd0};
+  assign m_dma_rd_addr_o  = m_dma_rd_addr_q;
   assign req_valid_o      = (req_state_q == REQ_PRESENT);
   assign req_desc_o       = req_desc_q;
 
@@ -177,12 +183,17 @@ module gc_gbox_host_if import gc_pkg::*; #(
   logic               msi_x_irq_q;
   logic [15:0]        next_tok_tail;
   logic               tok_ring_full;
+  logic [63:0]        m_dma_wr_addr_q;
+  logic [41:0]        tok_base_hi_p1_q;
+
+  logic [16:0]        tok_addr_mid_sum;
+  assign tok_addr_mid_sum = {1'b0, tok_ring_base_q[21:6]} + {1'b0, tok_tail_q};
 
   assign next_tok_tail     = (tok_tail_q == RING_LAST_IDX) ? 16'd0 : (tok_tail_q + 16'd1);
   assign tok_ring_full     = (next_tok_tail == tok_head_q);
   assign tok_batch_ready_o = (tok_state_q == TOK_IDLE) && !tok_ring_full;
   assign m_dma_wr_valid_o  = (tok_state_q == TOK_DMA_WR);
-  assign m_dma_wr_addr_o   = tok_ring_base_q + {42'd0, tok_tail_q, 6'd0};
+  assign m_dma_wr_addr_o   = m_dma_wr_addr_q;
   assign m_dma_wr_data_o   = tok_batch_q;
   assign msi_x_irq_o       = msi_x_irq_q;
 
@@ -258,6 +269,10 @@ module gc_gbox_host_if import gc_pkg::*; #(
       req_tail_q              <= 16'd0;
 
       tok_ring_base_q         <= 64'd0;
+      m_dma_rd_addr_q         <= 64'd0;
+      m_dma_wr_addr_q         <= 64'd0;
+      req_base_hi_p1_q        <= 42'd1;
+      tok_base_hi_p1_q        <= 42'd1;
       tok_head_q              <= 16'd0;
       tok_tail_q              <= 16'd0;
 
@@ -349,10 +364,19 @@ module gc_gbox_host_if import gc_pkg::*; #(
       end
 
       // -----------------------------------------------------------------------
-      // 64-bit Active Cycle Counter
+      // Pre-compute base_hi + 1 (2-cycle pipeline when base CSRs change)
+      // -----------------------------------------------------------------------
+      req_base_hi_p1_q <= req_ring_base_q[63:22] + 42'd1;
+      tok_base_hi_p1_q <= tok_ring_base_q[63:22] + 42'd1;
+
+      // -----------------------------------------------------------------------
+      // 64-bit Active Cycle Counter (split 32-bit low + 32-bit high)
       // -----------------------------------------------------------------------
       if (status_busy) begin
-        perf_cycle_q <= perf_cycle_q + 64'd1;
+        perf_cycle_q[31:0] <= perf_cycle_q[31:0] + 32'd1;
+        if (perf_cycle_q[31:0] == 32'hFFFF_FFFF) begin
+          perf_cycle_q[63:32] <= perf_cycle_q[63:32] + 32'd1;
+        end
       end
 
       // -----------------------------------------------------------------------
@@ -361,7 +385,12 @@ module gc_gbox_host_if import gc_pkg::*; #(
       case (req_state_q)
         REQ_IDLE: begin
           if (req_head_q != req_tail_q) begin
-            req_state_q <= REQ_DMA_ADDR;
+            m_dma_rd_addr_q <= {
+              req_addr_mid_sum[16] ? req_base_hi_p1_q : req_ring_base_q[63:22],
+              req_addr_mid_sum[15:0],
+              req_ring_base_q[5:0]
+            };
+            req_state_q     <= REQ_DMA_ADDR;
           end
         end
         REQ_DMA_ADDR: begin
@@ -392,8 +421,13 @@ module gc_gbox_host_if import gc_pkg::*; #(
       case (tok_state_q)
         TOK_IDLE: begin
           if (tok_batch_valid_i && !tok_ring_full) begin
-            tok_batch_q <= tok_batch_i;
-            tok_state_q <= TOK_DMA_WR;
+            tok_batch_q     <= tok_batch_i;
+            m_dma_wr_addr_q <= {
+              tok_addr_mid_sum[16] ? tok_base_hi_p1_q : tok_ring_base_q[63:22],
+              tok_addr_mid_sum[15:0],
+              tok_ring_base_q[5:0]
+            };
+            tok_state_q     <= TOK_DMA_WR;
           end
         end
         TOK_DMA_WR: begin

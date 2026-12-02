@@ -102,11 +102,19 @@ module gc_quant_fp8_b32 import gc_pkg::*; (
   output block32_fp8_t  out_block_o
 );
   // ---------------------------------------------------------------------------
-  // Stage 1: Max-Abs Reduction Tree across 32 BF16 lanes + E8M0 Scale
+  // Stage 0: 32 -> 8 Max-Abs Reduction Tree (2 levels)
   // ---------------------------------------------------------------------------
   logic [14:0] abs_l0 [0:31];
   logic [14:0] abs_l1 [0:15];
   logic [14:0] abs_l2 [0:7];
+
+  logic          s0_valid_q;
+  logic [511:0]  s0_block_q;
+  logic [14:0]   s0_max8_q [0:7];
+
+  // ---------------------------------------------------------------------------
+  // Stage 1: 8 -> 1 Max-Abs Reduction Tree (3 levels) + E8M0 Scale
+  // ---------------------------------------------------------------------------
   logic [14:0] abs_l3 [0:3];
   logic [14:0] abs_l4 [0:1];
   logic [14:0] amax_bf16;
@@ -125,7 +133,6 @@ module gc_quant_fp8_b32 import gc_pkg::*; (
   always @(*) begin
     for (i = 0; i < 32; i = i + 1) begin
       if (in_block_flat[i*16 + 7 +: 8] == 8'hFF) begin
-        // NaN -> 0, Inf -> max finite BF16 (0x7F7F)
         abs_l0[i] = (in_block_flat[i*16 +: 7] != 7'd0) ? 15'd0 : 15'h7F7F;
       end else begin
         abs_l0[i] = in_block_flat[i*16 +: 15];
@@ -137,8 +144,11 @@ module gc_quant_fp8_b32 import gc_pkg::*; (
     for (i = 0; i < 8; i = i + 1) begin
       abs_l2[i] = (abs_l1[2*i] >= abs_l1[2*i+1]) ? abs_l1[2*i] : abs_l1[2*i+1];
     end
+  end
+
+  always @(*) begin
     for (i = 0; i < 4; i = i + 1) begin
-      abs_l3[i] = (abs_l2[2*i] >= abs_l2[2*i+1]) ? abs_l2[2*i] : abs_l2[2*i+1];
+      abs_l3[i] = (s0_max8_q[2*i] >= s0_max8_q[2*i+1]) ? s0_max8_q[2*i] : s0_max8_q[2*i+1];
     end
     for (i = 0; i < 2; i = i + 1) begin
       abs_l4[i] = (abs_l3[2*i] >= abs_l3[2*i+1]) ? abs_l3[2*i] : abs_l3[2*i+1];
@@ -146,7 +156,6 @@ module gc_quant_fp8_b32 import gc_pkg::*; (
     amax_bf16 = (abs_l4[0] >= abs_l4[1]) ? abs_l4[0] : abs_l4[1];
 
     // Exact E8M0 scale = round_scale_e8m0(amax, 1/448)
-    // 1e-30 clamp floor corresponds to amax_bf16 <= 15'h0DA2 -> scale = 8'd19
     amax_exp = amax_bf16[14:7];
     amax_man = amax_bf16[6:0];
     if (amax_bf16 <= 15'h0DA2) begin
@@ -165,11 +174,12 @@ module gc_quant_fp8_b32 import gc_pkg::*; (
   logic          s2_valid_q;
   logic [263:0]  s2_block_q;
 
-  logic          s1_ready, s2_ready;
+  logic          s0_ready, s1_ready, s2_ready;
 
   assign s2_ready    = !s2_valid_q || out_ready_i;
   assign s1_ready    = !s1_valid_q || s2_ready;
-  assign in_ready_o  = s1_ready;
+  assign s0_ready    = !s0_valid_q || s1_ready;
+  assign in_ready_o  = s0_ready;
   assign out_valid_o = s2_valid_q;
   assign out_block_o = s2_block_q;
 
@@ -190,25 +200,37 @@ module gc_quant_fp8_b32 import gc_pkg::*; (
   endgenerate
 
   always_ff @(posedge clk or negedge rst_n) begin
+    integer k;
     if (!rst_n) begin
+      s0_valid_q <= 1'b0;
+      s0_block_q <= 512'd0;
+      for (k = 0; k < 8; k = k + 1) s0_max8_q[k] <= 15'd0;
       s1_valid_q <= 1'b0;
       s1_block_q <= 512'd0;
       s1_scale_q <= 8'd127;
       s2_valid_q <= 1'b0;
       s2_block_q <= 264'd0;
     end else begin
-      if (s1_ready) begin
-        s1_valid_q <= in_valid_i;
-        if (in_valid_i) begin
-          s1_block_q <= in_block_flat;
-          s1_scale_q <= scale_c;
-        end
-      end
-
       if (s2_ready) begin
         s2_valid_q <= s1_valid_q;
         if (s1_valid_q) begin
           s2_block_q <= {s1_scale_q, q_elems_c};
+        end
+      end
+
+      if (s1_ready) begin
+        s1_valid_q <= s0_valid_q;
+        if (s0_valid_q) begin
+          s1_block_q <= s0_block_q;
+          s1_scale_q <= scale_c;
+        end
+      end
+
+      if (s0_ready) begin
+        s0_valid_q <= in_valid_i;
+        if (in_valid_i) begin
+          s0_block_q <= in_block_flat;
+          for (k = 0; k < 8; k = k + 1) s0_max8_q[k] <= abs_l2[k];
         end
       end
     end

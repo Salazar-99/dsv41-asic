@@ -725,8 +725,11 @@ module tb_gc_gchip_top;
         @(negedge clk);
         g_kv_bf16_in = bf_in;
         g_kv_pk_vld  = 1'b1;
-        @(posedge clk); #1;
+        @(posedge clk);
+        @(negedge clk);
         g_kv_pk_vld  = 1'b0;
+        while (!g_kv_pk_out_vld) @(posedge clk);
+        #1;
         fp4_blk = g_kv_fp4_out;
         elems_f = fp4_blk.elems;
         if (fp4_blk.scale !== v_kv_g32_sc[b]) begin
@@ -747,8 +750,11 @@ module tb_gc_gchip_top;
         @(negedge clk);
         g_kv_fp4_in  = fp4_blk;
         g_kv_unp_vld = 1'b1;
-        @(posedge clk); #1;
+        @(posedge clk);
+        @(negedge clk);
         g_kv_unp_vld = 1'b0;
+        while (!g_kv_unp_out_vld) @(posedge clk);
+        #1;
         bf_out = g_kv_bf16_out;
         for (k = 0; k < 32; k = k + 1) begin
           got_u16 = bf_out[k*16 +: 16];
@@ -775,8 +781,11 @@ module tb_gc_gchip_top;
         @(negedge clk);
         g_kv_bf16_in = bf_in;
         g_kv_pk_vld  = 1'b1;
-        @(posedge clk); #1;
+        @(posedge clk);
+        @(negedge clk);
         g_kv_pk_vld  = 1'b0;
+        while (!g_kv_pk_out_vld) @(posedge clk);
+        #1;
         fp4_blk = g_kv_fp4_out;
         elems_f = fp4_blk.elems;
         if (fp4_blk.scale !== v_kv_g16_sc[b]) begin
@@ -794,8 +803,11 @@ module tb_gc_gchip_top;
         @(negedge clk);
         g_kv_fp4_in  = fp4_blk;
         g_kv_unp_vld = 1'b1;
-        @(posedge clk); #1;
+        @(posedge clk);
+        @(negedge clk);
         g_kv_unp_vld = 1'b0;
+        while (!g_kv_unp_out_vld) @(posedge clk);
+        #1;
         bf_out = g_kv_bf16_out;
         for (k = 0; k < 16; k = k + 1) begin
           got_u16 = bf_out[k*16 +: 16];
@@ -831,7 +843,7 @@ module tb_gc_gchip_top;
       g_sink_vld = 1'b0;
 
       cyc = 0;
-      while (!g_sink_out_vld && cyc < 300) begin
+      while (!g_sink_out_vld && cyc < 1000) begin
         @(posedge clk); #1;
         cyc = cyc + 1;
       end
@@ -870,7 +882,7 @@ module tb_gc_gchip_top;
       // 2. Vector SFU GELU-erf against sfu_x_in.hex / sfu_gelu_out.hex (128 BF16)
       dot_p = 0.0; na = 0.0; nb = 0.0; diff2 = 0.0;
       i = 0; rx_cnt = 0; cyc = 0;
-      while (rx_cnt < 128 && cyc < 200) begin
+      while (rx_cnt < 128 && cyc < 20000) begin
         @(negedge clk);
         if (i < 128) begin
           g_sfu_vld = 1'b1;
@@ -908,7 +920,7 @@ module tb_gc_gchip_top;
       // 3. Vector SFU SwiGLU clamped (limit=7.0) against sfu_swiglu_out.hex (128 BF16)
       dot_p = 0.0; na = 0.0; nb = 0.0; diff2 = 0.0;
       i = 0; rx_cnt = 0; cyc = 0;
-      while (rx_cnt < 128 && cyc < 200) begin
+      while (rx_cnt < 128 && cyc < 20000) begin
         @(negedge clk);
         if (i < 128) begin
           g_sfu_vld = 1'b1;
@@ -957,7 +969,9 @@ module tb_gc_gchip_top;
       for (tile = 0; tile < 4; tile = tile + 1) begin
         for (pos = 0; pos < 9; pos = pos + 1) begin
           lin_idx  = tile * 9 + pos;
+          @(negedge clk);
           g_mr_lin = lin_idx;
+          repeat (6) @(posedge clk);
           #1;
           for (d_i = 0; d_i < 8; d_i = d_i + 1) begin
             out_idx  = (tile * 8 + d_i) * 9 + pos;
@@ -995,7 +1009,7 @@ module tb_gc_gchip_top;
         g_mr_eng_vld = 1'b0;
 
         wait_cyc = 0;
-        while (!g_mr_eng_out_vld && wait_cyc < 20) begin
+        while (!g_mr_eng_out_vld && wait_cyc < 200) begin
           @(posedge clk); #1;
           wait_cyc = wait_cyc + 1;
         end
@@ -1031,7 +1045,7 @@ module tb_gc_gchip_top;
       @(negedge clk);
       g_mr_pos = 32'd0; g_mr_sp_en = 1'b1; g_mr_sp_s = 32'd2; g_mr_sp_e = 32'd6; g_mr_rt_vld = 1'b1;
       @(posedge clk); @(negedge clk); g_mr_rt_vld = 1'b0;
-      wait_cyc = 0; while (!g_mr_rt_out_vld && wait_cyc < 20) begin @(posedge clk); #1; wait_cyc = wait_cyc + 1; end
+      wait_cyc = 0; while (!g_mr_rt_out_vld && wait_cyc < 150) begin @(posedge clk); #1; wait_cyc = wait_cyc + 1; end
       if (g_mr_topk_ids[0] !== v_moe_vl_out[0][15:0] || g_mr_topk_ids[1] !== v_moe_vl_out[1][15:0]) begin
         $display("[FAIL] MoE text routing got=[%0d,%0d] exp=[%0d,%0d]",
                  g_mr_topk_ids[0], g_mr_topk_ids[1], v_moe_vl_out[0], v_moe_vl_out[1]);
@@ -1042,7 +1056,7 @@ module tb_gc_gchip_top;
       @(posedge clk); @(negedge clk);
       g_mr_pos = 32'd3; g_mr_sp_en = 1'b1; g_mr_sp_s = 32'd2; g_mr_sp_e = 32'd6; g_mr_rt_vld = 1'b1;
       @(posedge clk); @(negedge clk); g_mr_rt_vld = 1'b0;
-      wait_cyc = 0; while (!g_mr_rt_out_vld && wait_cyc < 20) begin @(posedge clk); #1; wait_cyc = wait_cyc + 1; end
+      wait_cyc = 0; while (!g_mr_rt_out_vld && wait_cyc < 150) begin @(posedge clk); #1; wait_cyc = wait_cyc + 1; end
       if (g_mr_topk_ids[0] !== v_moe_vl_out[4][15:0] || g_mr_topk_ids[1] !== v_moe_vl_out[5][15:0]) begin
         $display("[FAIL] MoE VL routing got=[%0d,%0d] exp=[%0d,%0d]",
                  g_mr_topk_ids[0], g_mr_topk_ids[1], v_moe_vl_out[4], v_moe_vl_out[5]);

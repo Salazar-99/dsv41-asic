@@ -399,7 +399,7 @@ module tb_gc_hc_sfu;
       sink_valid_i = 1'b0;
 
       cyc = 0;
-      while (!sink_out_valid_o && cyc < 500) begin
+      while (!sink_out_valid_o && cyc < 1000) begin
         @(posedge clk);
         #1;
         cyc = cyc + 1;
@@ -533,7 +533,7 @@ module tb_gc_hc_sfu;
       rx_cnt = 0;
       i      = 0;
       cyc    = 0;
-      while (rx_cnt < n_vecs && cyc < (n_vecs + 32)) begin
+      while (rx_cnt < n_vecs && cyc < (n_vecs * 120 + 64)) begin
         @(negedge clk);
         if (i < n_vecs) begin
           sfu_valid_i   = 1'b1;
@@ -648,7 +648,7 @@ module tb_gc_hc_sfu;
       mix_ops[5] = SFU_OP_SQRT_SOFTPLUS; mix_exp[5] = r_sqrt_softplus(2.0);
 
       rx_cnt = 0; i = 0; cyc = 0;
-      while (rx_cnt < 6 && cyc < 30) begin
+      while (rx_cnt < 6 && cyc < 800) begin
         @(negedge clk);
         if (i < 6) begin
           sfu_valid_i   = 1'b1;

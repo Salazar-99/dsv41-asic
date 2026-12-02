@@ -162,7 +162,7 @@ module tb_gc_mem_route;
       route_valid_i    = 1'b0;
 
       timeout = 0;
-      while (!route_out_valid_o && timeout < 32) begin
+      while (!route_out_valid_o && timeout < 200) begin
         @(posedge clk);
         #1;
         timeout = timeout + 1;
@@ -394,7 +394,7 @@ module tb_gc_mem_route;
       begin : eng_cons
         integer wait_cyc;
         wait_cyc = 0;
-        while (eng_rx_idx < 6 && wait_cyc < 40) begin
+        while (eng_rx_idx < 6 && wait_cyc < 200) begin
           @(posedge clk);
           #1;
           wait_cyc = wait_cyc + 1;
@@ -432,6 +432,7 @@ module tb_gc_mem_route;
       vit_w_i = w[15:0];
       for (lin = 0; lin < nh * nw * 9; lin = lin + 1) begin
         unfold_linear_idx_i = lin;
+        repeat (6) @(posedge clk);
         #1;
         tile = lin / 9;
         pos  = lin % 9;
@@ -460,6 +461,7 @@ module tb_gc_mem_route;
       vit_w_i = w[15:0];
       for (lin = 0; lin < nh * nw * 9; lin = lin + 1) begin
         unfold_linear_idx_i = lin;
+        repeat (6) @(posedge clk);
         #1;
         tile = lin / 9;
         pos  = lin % 9;
@@ -480,6 +482,7 @@ module tb_gc_mem_route;
       vit_w_i = 16'd1;
       for (lin = 0; lin < 9; lin = lin + 1) begin
         unfold_linear_idx_i = lin;
+        repeat (6) @(posedge clk);
         #1;
         exp_pad = (lin != 0);
         if (unfold_zero_pad_o !== exp_pad || unfold_src_patch_idx_o !== 32'd0) begin
