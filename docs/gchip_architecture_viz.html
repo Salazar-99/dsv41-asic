@@ -1,0 +1,1310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>gchip — DeepSeek-V4.1 2nm ASIC Architecture Diagram</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-subtle: #f1f5f9;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-muted: #475569;
+    --text-faint: #94a3b8;
+
+    --c-compute: #2563eb;
+    --c-compute-bg: #eff6ff;
+    --c-compute-border: #bfdbfe;
+
+    --c-memory: #0d9488;
+    --c-memory-bg: #f0fdfa;
+    --c-memory-border: #99f6e4;
+
+    --c-attn: #7c3aed;
+    --c-attn-bg: #f5f3ff;
+    --c-attn-border: #ddd6fe;
+
+    --c-control: #d97706;
+    --c-control-bg: #fffbeb;
+    --c-control-border: #fde68a;
+
+    --c-interconnect: #475569;
+    --c-interconnect-bg: #f8fafc;
+    --c-interconnect-border: #cbd5e1;
+
+    --c-green: #059669;
+    --c-green-bg: #ecfdf5;
+    --c-green-border: #a7f3d0;
+
+    --wire: #94a3b8;
+    --wire-active: #2563eb;
+    --die-bg: #ffffff;
+    --die-stroke: #cbd5e1;
+    --core-bg: #f8fafc;
+    --core-stroke: #cbd5e1;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-md: 0 6px 18px rgba(15, 23, 42, 0.09);
+  }
+
+  [data-theme="dark"] {
+    --bg: #0b1120;
+    --surface: #111827;
+    --surface-subtle: #1e293b;
+    --border: #1f2937;
+    --border-strong: #334155;
+    --text: #f1f5f9;
+    --text-muted: #94a3b8;
+    --text-faint: #64748b;
+
+    --c-compute: #60a5fa;
+    --c-compute-bg: #172554;
+    --c-compute-border: #1e40af;
+
+    --c-memory: #2dd4bf;
+    --c-memory-bg: #042f2e;
+    --c-memory-border: #115e59;
+
+    --c-attn: #a78bfa;
+    --c-attn-bg: #2e1065;
+    --c-attn-border: #5b21b6;
+
+    --c-control: #fbbf24;
+    --c-control-bg: #451a03;
+    --c-control-border: #92400e;
+
+    --c-interconnect: #94a3b8;
+    --c-interconnect-bg: #1e293b;
+    --c-interconnect-border: #475569;
+
+    --c-green: #34d399;
+    --c-green-bg: #064e3b;
+    --c-green-border: #065f46;
+
+    --wire: #475569;
+    --wire-active: #60a5fa;
+    --die-bg: #0f172a;
+    --die-stroke: #334155;
+    --core-bg: #131c31;
+    --core-stroke: #334155;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.45);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .mono { font-family: "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace; }
+
+  /* Header */
+  header {
+    height: 54px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    flex-shrink: 0;
+    gap: 14px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .brand h1 {
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+  }
+
+  .brand .tag {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--c-green);
+    background: var(--c-green-bg);
+    border: 1px solid var(--c-green-border);
+    padding: 2px 9px;
+    border-radius: 999px;
+  }
+
+  .header-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .segmented {
+    display: inline-flex;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 2px;
+  }
+
+  .segmented button {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 11px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .segmented button.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .icon-btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s ease;
+  }
+
+  .icon-btn:hover { color: var(--text); border-color: var(--border-strong); }
+  .icon-btn.primary {
+    background: var(--c-compute);
+    border-color: var(--c-compute);
+    color: #fff;
+  }
+  .icon-btn.primary:hover { filter: brightness(0.92); color: #fff; }
+
+  /* Flow Toolbar */
+  .flow-bar {
+    height: 44px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  .flow-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .step-badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--c-compute-bg);
+    color: var(--c-compute);
+    border: 1px solid var(--c-compute-border);
+    white-space: nowrap;
+  }
+
+  .flow-caption {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .flow-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  /* Main Workspace */
+  .workspace {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .canvas-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    position: relative;
+  }
+
+  .svg-container {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px 18px;
+    overflow: auto;
+  }
+
+  svg.schematic {
+    width: 100%;
+    max-width: 1180px;
+    height: auto;
+    max-height: 100%;
+    display: block;
+    user-select: none;
+  }
+
+  /* Legend bar */
+  .legend {
+    height: 36px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .legend-items {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+  }
+
+  /* Inspector Side Panel */
+  aside.inspector {
+    width: 340px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow-y: auto;
+  }
+
+  aside.inspector.empty {
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .inspector-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .cat-pill {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 3px 8px;
+    border-radius: 6px;
+    margin-bottom: 6px;
+  }
+
+  .inspector h2 {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+  }
+
+  .rtl-name {
+    font-size: 11.5px;
+    color: var(--text-faint);
+    margin-top: 3px;
+  }
+
+  .close-btn {
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    color: var(--text-muted);
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    cursor: pointer;
+    font-size: 15px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .close-btn:hover { color: var(--text); border-color: var(--border-strong); }
+
+  .sec-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+    margin-bottom: 6px;
+  }
+
+  .inspector p {
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text-muted);
+  }
+
+  .io-box {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--text);
+  }
+
+  .io-row { display: flex; gap: 8px; }
+  .io-key { font-weight: 600; color: var(--text-faint); width: 34px; flex-shrink: 0; }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .stat-card {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 11px;
+  }
+
+  .stat-card .k { font-size: 10.5px; color: var(--text-faint); margin-bottom: 2px; }
+  .stat-card .v { font-size: 13.5px; font-weight: 700; }
+  .stat-card .v.good { color: var(--c-green); }
+
+  .conn-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .conn-item {
+    font-size: 12px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 10px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    transition: border-color 0.15s ease;
+  }
+
+  .conn-item:hover { border-color: var(--c-compute); }
+  .conn-item .conn-target { font-weight: 600; color: var(--text); }
+  .conn-item .conn-arrow { color: var(--c-compute); font-weight: 700; }
+
+  /* SVG Blocks & Wires */
+  .block-node {
+    cursor: pointer;
+    transition: opacity 0.22s ease;
+  }
+
+  .block-node .card {
+    transition: stroke 0.18s ease, stroke-width 0.18s ease, filter 0.18s ease;
+  }
+
+  .block-node:hover .card {
+    filter: drop-shadow(0 3px 8px rgba(15, 23, 42, 0.12));
+  }
+
+  .block-node.dimmed { opacity: 0.28; }
+
+  .block-node.selected .card {
+    stroke: var(--wire-active) !important;
+    stroke-width: 2.4 !important;
+    filter: drop-shadow(0 5px 14px rgba(37, 99, 235, 0.25));
+  }
+
+  .block-node.flow-active .card {
+    stroke: var(--wire-active) !important;
+    stroke-width: 2 !important;
+  }
+
+  .wire {
+    fill: none;
+    stroke: var(--wire);
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: stroke 0.2s ease, stroke-width 0.2s ease, opacity 0.2s ease;
+  }
+
+  .wire.dimmed { opacity: 0.18; }
+
+  .wire.active {
+    stroke: var(--wire-active);
+    stroke-width: 2.5;
+    opacity: 1;
+  }
+
+  .wire-label {
+    font-size: 9.5px;
+    fill: var(--text-faint);
+    font-family: "SF Mono", Menlo, monospace;
+    pointer-events: none;
+    transition: fill 0.2s ease, opacity 0.2s ease;
+  }
+
+  .wire-label.active { fill: var(--wire-active); font-weight: 600; opacity: 1; }
+  .wire-label.dimmed { opacity: 0.22; }
+
+  .pulse-dot {
+    fill: var(--wire-active);
+    filter: drop-shadow(0 0 5px var(--wire-active));
+    pointer-events: none;
+  }
+
+  @media (max-width: 1020px) {
+    body { height: auto; overflow: auto; }
+    .workspace { flex-direction: column; }
+    aside.inspector { width: 100%; border-left: none; border-top: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>gchip — DeepSeek-V4.1 2nm ASIC</h1>
+    <span class="tag mono">1.50 GHz · 15/15 OpenSTA PASS · 3,709 tok/s</span>
+  </div>
+
+  <div class="header-controls">
+    <div class="segmented" role="tablist" aria-label="Flow mode">
+      <button id="mode-decode" class="active" onclick="setMode('decode')">Text Decode (DSPark)</button>
+      <button id="mode-vision" onclick="setMode('vision')">Vision Prefill</button>
+      <button id="mode-all" onclick="setMode('all')">All Paths</button>
+    </div>
+    <button class="icon-btn" onclick="resetSelection()" title="Reset selection">Reset</button>
+    <button class="icon-btn" id="btn-theme" onclick="toggleTheme()" title="Toggle dark mode">Dark</button>
+  </div>
+</header>
+
+<div class="flow-bar">
+  <div class="flow-left">
+    <span class="step-badge" id="step-badge">Step 1 / 6</span>
+    <span class="flow-caption" id="step-text">Prompt arrives over USB4 into the Host DMA ring.</span>
+  </div>
+  <div class="flow-right">
+    <button class="icon-btn" id="btn-prev" onclick="stepFlow(-1)">← Prev</button>
+    <button class="icon-btn primary" id="btn-play" onclick="togglePlay()">Pause</button>
+    <button class="icon-btn" id="btn-next" onclick="stepFlow(1)">Next →</button>
+  </div>
+</div>
+
+<div class="workspace">
+  <div class="canvas-wrap">
+    <div class="svg-container">
+      <svg class="schematic" id="chip-svg" viewBox="0 0 1160 640" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 1 2 L 9 5 L 1 8 z" style="fill: var(--wire);" />
+          </marker>
+          <marker id="arr-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 1 2 L 9 5 L 1 8 z" style="fill: var(--wire-active);" />
+          </marker>
+        </defs>
+
+        <!-- Outer Package Frame (55 x 52 mm 2.5D Interposer) -->
+        <rect x="12" y="10" width="1136" height="618" rx="14" fill="none" stroke="var(--border-strong)" stroke-dasharray="6 4" stroke-width="1.2" />
+        <text x="28" y="28" font-size="10.5" font-weight="600" fill="var(--text-faint)" class="mono">gchip PACKAGE (55×52 mm) · 4× gchiplet (GT2N 2nm @ 1.50 GHz) · 16× HBM4 (28.5 TB/s) · 611 W WALL</text>
+
+        <!-- Compute Die 0 Frame (Expanded) -->
+        <rect x="156" y="108" width="760" height="498" rx="12" fill="var(--die-bg)" stroke="var(--die-stroke)" stroke-width="1.5" />
+        <text x="172" y="128" font-size="11" font-weight="700" fill="var(--text-muted)" class="mono">gchiplet DIE 0 (EXPANDED · LEFT-TO-RIGHT TOKEN FLOW)</text>
+
+        <!-- Inner gcore Tile Container (32x gcores / die) -->
+        <rect x="410" y="142" width="488" height="444" rx="10" fill="var(--core-bg)" stroke="var(--core-stroke)" stroke-width="1.2" />
+        <text x="424" y="160" font-size="10.5" font-weight="700" fill="var(--c-compute)" class="mono">32× gcore COMPUTE TILE (128 TOTAL ACROSS 4 DIES)</text>
+
+        <!-- Subtle HBM stack divider lines (drawn over HBM block later via layer order or separate) -->
+        <g id="blocks-layer"></g>
+        <g id="decor-layer" pointer-events="none"></g>
+        <g id="wires-layer"></g>
+        <g id="pulse-layer" pointer-events="none"></g>
+      </svg>
+    </div>
+
+    <div class="legend">
+      <div class="legend-items">
+        <span class="legend-item"><span class="swatch" style="background:var(--c-compute)"></span>Compute (MXU / SFU)</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--c-attn)"></span>Attention &amp; Vision</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--c-memory)"></span>Memory (HBM4 / SRAM / Engram / KV-FP4)</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--c-control)"></span>Control &amp; Routing</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--c-interconnect)"></span>Interconnect (USB4 / UCIe)</span>
+      </div>
+      <span class="mono" style="color:var(--text-faint)">Click any block to inspect &amp; light up outgoing paths</span>
+    </div>
+  </div>
+
+  <aside class="inspector empty" id="inspector"></aside>
+</div>
+
+<script>
+const CATS = {
+  compute:      { label: "Compute",      fg: "var(--c-compute)",      bg: "var(--c-compute-bg)",      bd: "var(--c-compute-border)" },
+  memory:       { label: "Memory",       fg: "var(--c-memory)",       bg: "var(--c-memory-bg)",       bd: "var(--c-memory-border)" },
+  attn:         { label: "Attention / ViT", fg: "var(--c-attn)",      bg: "var(--c-attn-bg)",         bd: "var(--c-attn-border)" },
+  control:      { label: "Control / Route", fg: "var(--c-control)",   bg: "var(--c-control-bg)",      bd: "var(--c-control-border)" },
+  interconnect: { label: "Interconnect", fg: "var(--c-interconnect)", bg: "var(--c-interconnect-bg)", bd: "var(--c-interconnect-border)" },
+  output:       { label: "Token Output", fg: "var(--c-green)",        bg: "var(--c-green-bg)",        bd: "var(--c-green-border)" }
+};
+
+const BLOCKS = [
+  // Top: Host USB4 / PCIe Interface
+  {
+    id: "host_if",
+    x: 266, y: 40, w: 540, h: 46,
+    cat: "interconnect", badge: "2.52 GHz",
+    title: "Host USB4 / PCIe DMA Interface (gbox)",
+    sub: "REQ_RING Prompt In · TOK_RING Out · 85°C Thermal Auto-Throttle · NVMe P2P Boot",
+    rtl: "gc_gbox_host_if",
+    fmax: "2.52 GHz", wns: "+269.7 ps", area: "434 µm²",
+    what: "The front door of the gchip package. Receives prompts from the host over USB4/PCIe via DMA rings, loads model weights and Engram tables from NVMe SSD into HBM4 at cold boot, monitors die temperature (auto-throttling to Eco 300W at 85.0°C), and streams finished token batches back with MSI-X interrupts.",
+    inp: "Host prompt descriptors (REQ_RING) + thermal telemetry + NVMe P2P boot stream",
+    out: "Dispatched requests to Layer FSM; completed token batches to Host (TOK_RING)",
+    pipe: "Pre-registered 64-bit DMA addresses, carry-select upper address increment, and split 32-bit performance counters."
+  },
+
+  // Left Flank (Outside Die 0): 4x HBM4 Stacks
+  {
+    id: "hbm4",
+    x: 26, y: 142, w: 112, h: 444, accentLeft: true,
+    cat: "memory", badge: "1.68 GHz",
+    title: "4× HBM4",
+    sub: "7.1 TB/s / die",
+    sub2: "Engram · MoE · KV",
+    rtl: "gc_vision_unfold_throttle (HBM4 Throttle)",
+    fmax: "1.68 GHz", wns: "+71.2 ps", area: "209 µm²",
+    what: "Four 3D-stacked HBM4 DRAM sites flanking Compute Die 0 on the silicon interposer (16 stacks / 28.5 TB/s package total). Populated from NVMe SSD via P2P DMA at cold boot, HBM4 stores the persistent Engram embedding tables, MoE expert weights, and 4-bit KV-FP4 cache. A hardware token-bucket throttle scales bandwidth between Sleep (0%), Eco 300W (40%), and Turbo 770W (100%).",
+    inp: "40-bit Engram hash addresses, MoE expert weight reads, KV-FP4 reads/writes",
+    out: "Engram embedding rows, MXFP4/FP8 weights, and KV-FP4 blocks to Die 0",
+    pipe: "Single-cycle token-bucket grant counter paired with the 6-stage Vision Unfold AGU."
+  },
+
+  // Inside Die 0 (Left Column): Control & Routing
+  {
+    id: "layer_fsm",
+    x: 174, y: 148, w: 204, h: 86,
+    cat: "control", badge: "1.74 GHz",
+    title: "Layer Orchestrator",
+    sub: "4-Phase FSM · DSPark Verify",
+    rtl: "gc_layer_fsm",
+    fmax: "1.74 GHz", wns: "+93.7 ps", area: "473 µm²",
+    what: "The sequencer of gchiplet Die 0. Steps every prompt through the 4 phases of DeepSeek-V4.1: Vision Prefill (skipped for text-only), 40-layer Transformer Backbone, 3-layer DSPark speculative drafting, and parallel 8-token verification/rollback.",
+    inp: "Prompt metadata (length, image spans, KV position) from Host DMA",
+    out: "Schedules to Vision Unfold, Engram AGU, MoE Router, and gcores",
+    pipe: "Registered remaining-token counters, parallel 8-slot prefix-AND draft verifier, and carry-select counters."
+  },
+  {
+    id: "vision_unfold",
+    x: 174, y: 258, w: 204, h: 86,
+    cat: "attn", badge: "1.68 GHz",
+    title: "3×3 Vision Unfold",
+    sub: "ViT Patch Coords & Zero-Pad",
+    rtl: "gc_vision_unfold_throttle",
+    fmax: "1.68 GHz", wns: "+71.2 ps", area: "209 µm²",
+    what: "Active on multimodal prompts containing images. Converts linear image patch indices into 3×3 spatial neighborhood addresses with automatic zero-padding at image borders for the 24-layer ViT encoder.",
+    inp: "Image height/width & linear patch index from Layer FSM",
+    out: "Source patch index + zero-pad flag to Tri-Mode MXU",
+    pipe: "6-stage pipeline replacing 32-bit dividers with constant /3, /9 and a 64-entry reciprocal ROM."
+  },
+  {
+    id: "engram_agu",
+    x: 174, y: 368, w: 204, h: 92,
+    cat: "memory", badge: "1.72 GHz",
+    title: "Engram Hash AGU",
+    sub: "64-bit Prime Mod → HBM4",
+    rtl: "gc_engram_hash_agu",
+    fmax: "1.72 GHz", wns: "+87.0 ps", area: "8,149 µm²",
+    what: "Computes 64-bit prime-modulus hashes of recent 4-token n-grams to generate 40-bit byte addresses into the HBM4 Engram tables (loaded from NVMe at cold boot), retrieving memorized facts in O(1) overlapped with compute.",
+    inp: "4× 32-bit n-gram tokens from Layer FSM",
+    out: "40-bit HBM4 byte address (to 4× HBM4) → retrieved Engram embedding to MXU",
+    pipe: "Fully pipelined (II=1) with 16×16 partial products, 32-bit split adders, and 2-stage 32b+33b restoring modulo."
+  },
+  {
+    id: "moe_router",
+    x: 174, y: 484, w: 204, h: 96,
+    cat: "control", badge: "1.50 GHz",
+    title: "MoE VL Router",
+    sub: "Text vs. Vision Top-K Experts",
+    rtl: "gc_moe_vl_router",
+    fmax: "1.50 GHz", wns: "+0.36 ps", area: "686 µm²",
+    what: "Selects which Mixture-of-Experts weights each token activates. Checks whether the token lies inside an image span, applies either the Text or Vision-Language bias vector, picks Top-K experts, and normalizes their FP32 weights.",
+    inp: "Gate logits, token position, image span bounds, Text & VL biases",
+    out: "Top-K expert IDs (to HBM4 weight fetch) + normalized gating weights to MXU",
+    pipe: "Shared pipelined FP32 adder, balanced 16→1 argmax tree, and 26-cycle 1-bit/cycle iterative FP32 divider."
+  },
+
+  // Inside 32x gcore Tile — Left Sub-Column (Matrix & Attention)
+  {
+    id: "mxu",
+    x: 428, y: 178, w: 214, h: 110,
+    cat: "compute", badge: "1.57 GHz",
+    title: "Tri-Mode MXU + Quant",
+    sub: "MXFP4×FP8 · FP8 · BF16",
+    rtl: "gc_mxu_dot32 / gc_quant_fp8_b32",
+    fmax: "1.57 GHz", wns: "+31.1 ps", area: "5,514 µm²",
+    what: "The matrix math engine replicated across all 128 gcores. Quantizes activations to block-32 FP8 on the fly, then executes 32-lane dot products in MXFP4×FP8 (MoE/Linear), FP8×FP8, or BF16×BF16 (ViT/Attention) with FP32 accumulation.",
+    inp: "512-bit activation & weight blocks + Engram embeddings + MoE weights",
+    out: "FP32 / BF16 matrix products to Sparse Attention & mHC Highway SRAM",
+    pipe: "2-stage BF16 mul, 5×3 pipelined FP32 adder tree, free-running datapath + 32-entry credit-based elastic FIFO."
+  },
+  {
+    id: "attn_indexer",
+    x: 428, y: 312, w: 214, h: 74,
+    cat: "attn", badge: "1.76 GHz",
+    title: "Sparse Indexer & Top-K",
+    sub: "ReLU Clip · 1M Context",
+    rtl: "gc_sparse_indexer_topk",
+    fmax: "1.76 GHz", wns: "+97.3 ps", area: "227 µm²",
+    what: "Enables fast 1-million-token context. Scores candidate KV-cache blocks with ReLU-clipped dot products and streams out only the Top-K most relevant past token indices.",
+    inp: "Query-key relevance scores from MXU",
+    out: "Top-K selected KV block indices to Online Softmax",
+    pipe: "Shared 3-stage pipelined FP32 multiplier with matched 3-cycle control delay."
+  },
+  {
+    id: "attn_softmax",
+    x: 428, y: 408, w: 214, h: 74,
+    cat: "attn", badge: "1.51 GHz",
+    title: "Online Softmax + Sink",
+    sub: "Streaming MLA & ViT SDPA",
+    rtl: "gc_online_softmax_sink",
+    fmax: "1.51 GHz", wns: "+2.92 ps", area: "537 µm²",
+    what: "Computes exact FlashAttention-style online softmax in a single streaming pass. Supports a learned attention sink logit for MLA text layers and dense SDPA for ViT vision layers.",
+    inp: "Top-K attention logits, unpacked KV values, learned sink logit",
+    out: "Attention output vector to Vector SFU & new K/V vectors to KV-FP4 Codec",
+    pipe: "Multi-cycle FSM sharing 2× FP32 adders, 2× FP32 multipliers, 2-stage exp2 LUT, and 1-bit/cycle FP32 divider."
+  },
+  {
+    id: "kv_codec",
+    x: 428, y: 504, w: 214, h: 66,
+    cat: "memory", badge: "1.52 GHz",
+    title: "KV-FP4 Codec",
+    sub: "4× KV Compress (E8M0 / E4M3)",
+    rtl: "gc_kv_fp4_codec",
+    fmax: "1.52 GHz", wns: "+8.15 ps", area: "824 µm²",
+    what: "Compresses BF16 Keys & Values into 4-bit E2M1 nibbles with shared E8M0/E4M3 group scales before writing to HBM4, and unpacks them bit-exact (0 ULP error) on read — cutting KV bandwidth by 4×.",
+    inp: "32× BF16 KV lanes (pack) or 4-bit FP4 blocks from HBM4 (unpack)",
+    out: "Compressed FP4 KV blocks to HBM4 or unpacked BF16 to Online Softmax",
+    pipe: "3-stage pack pipeline (32→8 max tree, 8→1 + scale, 32-lane E2M1 quantizer)."
+  },
+
+  // Inside 32x gcore Tile — Right Sub-Column (Residuals & SFU)
+  {
+    id: "highway_sram",
+    x: 676, y: 178, w: 204, h: 110,
+    cat: "memory", badge: "2.64 GHz",
+    title: "mHC Highway SRAM",
+    sub: "262 Kb Ping-Pong Residual",
+    rtl: "gc_highway_sram",
+    fmax: "2.64 GHz", wns: "+287.6 ps", area: "3,703 µm²",
+    what: "Stores DeepSeek-V4.1's 4-stream multi-head Hyper-Connection (mHC) residual highway right on-chip with zero HBM spill. Double-buffered ping-pong banks let the current layer read while the next writes in 1 cycle.",
+    inp: "4-stream BF16 residual activations from MXU",
+    out: "1-cycle residual streams to Sinkhorn-Knopp & UCIe Mesh",
+    pipe: "Power-of-2 shift addressing backed by a compiled 1RW SRAM macro (gc_sram_1rw_16k_16b)."
+  },
+  {
+    id: "sinkhorn",
+    x: 676, y: 318, w: 204, h: 106,
+    cat: "control", badge: "1.50 GHz",
+    title: "Sinkhorn-Knopp 4×4",
+    sub: "Doubly-Stochastic mHC Mix",
+    rtl: "gc_sinkhorn_mix",
+    fmax: "1.50 GHz", wns: "+0.13 ps", area: "879 µm²",
+    what: "Iteratively normalizes the 4×4 mHC residual mixing matrix so every row and column sums to 1.0 (doubly stochastic), keeping deep 40-layer residual streams numerically stable.",
+    inp: "4×4 FP32 raw mixing logits from mHC Highway SRAM",
+    out: "4×4 doubly-stochastic mixing weights to Vector SFU",
+    pipe: "Q2.24 fixed-point FSM sharing pipelined FP32 units, split 26×24 multiplier, and pipelined LZD/shift."
+  },
+  {
+    id: "vector_sfu",
+    x: 676, y: 454, w: 204, h: 116,
+    cat: "compute", badge: "1.53 GHz",
+    title: "Vector SFU",
+    sub: "RMSNorm · SwiGLU · RoPE · GELU",
+    rtl: "gc_vector_sfu",
+    fmax: "1.53 GHz", wns: "+14.6 ps", area: "549 µm²",
+    what: "Executes all elementwise nonlinear math between matrix multiplies: RMSNorm, clamped SwiGLU (MoE FFN), GELU-erf (Vision FFN), 1D YaRN & 2D ViT RoPE, and Sqrt-Softplus.",
+    inp: "BF16 activation streams from Online Softmax & Sinkhorn-Knopp",
+    out: "Normalized & activated BF16 outputs to 2×2 UCIe Mesh",
+    pipe: "Micro-sequenced FSM sharing 1× FP32 add, 1× FP32 mul, 3-stage sin/cos & exp2 LUTs, and iterative div/sqrt."
+  },
+
+  // Right Flank (Interposer & Mirror Dies)
+  {
+    id: "ucie_mesh",
+    x: 936, y: 178, w: 68, h: 256,
+    cat: "interconnect", badge: "1.54",
+    title: "UCIe",
+    sub: "2×2 Mesh",
+    rtl: "gc_ucie_mesh_ep",
+    fmax: "1.54 GHz", wns: "+16.3 ps", area: "911 µm²",
+    what: "Die-to-die 2×2 mesh interconnect across the silicon interposer. Runs hardware BF16 Reduce-Scatter, All-Gather, staggered barriers, and global Top-K Logit Sync across all 4 gchiplet dies.",
+    inp: "Local die partial activations & top logit candidates from Die 0",
+    out: "Synchronized global tensors to Dies 1–3 & winning token to DSPark Commit",
+    pipe: "8 shared 2-stage pipelined BF16 adders (gc_bf16_add_pipe) with backpressured reduction."
+  },
+  {
+    id: "dies_mirror",
+    x: 1022, y: 108, w: 112, h: 356,
+    cat: "compute", badge: "3× Dies",
+    title: "gchiplets 1–3",
+    sub: "Symmetric Dies",
+    sub2: "+ 12× HBM4",
+    rtl: "gc_gchiplet_top (Ranks 1–3)",
+    fmax: "1.50 GHz", wns: "+0.13 ps", area: "452 mm² (3 dies)",
+    what: "Three identical gchiplet compute dies (each with 32 gcores and 4 HBM4 stacks) wired to Die 0 in a 2×2 UCIe mesh. All 4 dies run in lockstep tensor-parallel execution for 128 total gcores and 16 HBM4 stacks (28.5 TB/s).",
+    inp: "UCIe Reduce-Scatter / All-Gather / Top-K collective flits",
+    out: "Globally synchronized activations & verified draft tokens",
+    pipe: "Identical 1.50 GHz timing-closed GT2N 2nm silicon replicated across all 4 ranks."
+  },
+  {
+    id: "token_out",
+    x: 936, y: 484, w: 198, h: 122,
+    cat: "output", badge: "1.53 GHz",
+    title: "DSPark Commit & Out",
+    sub: "5.6 tok/step → TOK_RING",
+    rtl: "gc_gcore / gc_gchip_top",
+    fmax: "1.53 GHz", wns: "+14.0 ps", area: "1,276 µm²",
+    what: "After layer 40 and UCIe Top-K sync, DSPark accepts up to 8 verified draft tokens (5.6 average per 1.51 ms step), commits KV-cache pointers in lockstep across all 4 dies, and returns the token batch to the Host USB4 DMA ring.",
+    inp: "Global winning logits from UCIe Mesh & Dies 1–3",
+    out: "Accepted tokens streamed back to Host USB4 DMA (3,709 tok/s Turbo)",
+    pipe: "Zero-divider power-of-2 logit shard indexing and lockstep 4-die commit."
+  }
+];
+
+const WIRES = [
+  // Host -> Layer FSM & HBM4 (NVMe boot)
+  { id: "w_host_fsm",  from: "host_if",       to: "layer_fsm",     d: "M 360 86 L 360 118 L 276 118 L 276 146", label: "REQ_RING", lx: 318, ly: 113 },
+  { id: "w_host_hbm",  from: "host_if",       to: "hbm4",          d: "M 266 63 L 82 63 L 82 140", dashed: true, label: "NVMe P2P boot", lx: 168, ly: 57 },
+
+  // Layer FSM -> Stage 2 Routing blocks
+  { id: "w_fsm_vis",   from: "layer_fsm",     to: "vision_unfold", d: "M 276 234 L 276 256" },
+  { id: "w_fsm_eng",   from: "layer_fsm",     to: "engram_agu",    d: "M 378 191 L 394 191 L 394 402 L 380 402" },
+  { id: "w_fsm_moe",   from: "layer_fsm",     to: "moe_router",    d: "M 378 212 L 402 212 L 402 522 L 380 522" },
+
+  // Engram <-> HBM4 (40-bit hash address -> HBM4, Engram row back!)
+  { id: "w_eng_hbm",   from: "engram_agu",    to: "hbm4",          d: "M 174 404 L 140 404", dashed: true, label: "40b addr", lx: 157, ly: 398 },
+  { id: "w_hbm_eng",   from: "hbm4",          to: "engram_agu",    d: "M 138 428 L 172 428", label: "row", lx: 155, ly: 441 },
+
+  // MoE Router -> HBM4 (expert weight fetch) & HBM4 -> MXU (weights/activations)
+  { id: "w_moe_hbm",   from: "moe_router",    to: "hbm4",          d: "M 174 522 L 140 522", dashed: true, label: "exp IDs", lx: 157, ly: 516 },
+  { id: "w_hbm_mxu",   from: "hbm4",          to: "mxu",           d: "M 138 176 L 148 176 L 148 134 L 535 134 L 535 176", label: "weights / KV", lx: 468, ly: 129 },
+
+  // Stage 2 -> MXU
+  { id: "w_vis_mxu",   from: "vision_unfold", to: "mxu",           d: "M 378 301 L 400 301 L 400 220 L 426 220" },
+  { id: "w_eng_mxu",   from: "engram_agu",    to: "mxu",           d: "M 378 418 L 405 418 L 405 244 L 426 244" },
+  { id: "w_moe_mxu",   from: "moe_router",    to: "mxu",           d: "M 378 544 L 414 544 L 414 268 L 426 268" },
+
+  // Inside gcore: MXU -> Attention -> Softmax <-> KV-FP4 <-> HBM4
+  { id: "w_mxu_idx",   from: "mxu",           to: "attn_indexer",  d: "M 535 288 L 535 310" },
+  { id: "w_idx_smax",  from: "attn_indexer",  to: "attn_softmax",  d: "M 535 386 L 535 406" },
+  { id: "w_smax_kv",   from: "attn_softmax",  to: "kv_codec",      d: "M 535 482 L 535 502" },
+  { id: "w_kv_hbm",    from: "kv_codec",      to: "hbm4",          d: "M 428 560 L 428 594 L 82 594 L 82 588", dashed: true, label: "4-bit KV-FP4", lx: 256, ly: 589 },
+
+  // Inside gcore: Left -> Right (MXU -> mHC SRAM, Softmax -> SFU)
+  { id: "w_mxu_hw",    from: "mxu",           to: "highway_sram",  d: "M 642 233 L 674 233" },
+  { id: "w_smax_sfu",  from: "attn_softmax",  to: "vector_sfu",    d: "M 642 445 L 658 445 L 658 512 L 674 512" },
+  { id: "w_hw_sink",   from: "highway_sram",  to: "sinkhorn",      d: "M 778 288 L 778 316" },
+  { id: "w_sink_sfu",  from: "sinkhorn",      to: "vector_sfu",    d: "M 778 424 L 778 452" },
+
+  // Die 0 -> UCIe -> Dies 1-3 -> Token Commit -> Host Return
+  { id: "w_hw_ucie",   from: "highway_sram",  to: "ucie_mesh",     d: "M 880 233 L 934 233" },
+  { id: "w_sfu_ucie",  from: "vector_sfu",    to: "ucie_mesh",     d: "M 880 512 L 908 512 L 908 386 L 934 386" },
+  { id: "w_ucie_dies", from: "ucie_mesh",     to: "dies_mirror",   d: "M 1004 286 L 1020 286" },
+  { id: "w_dies_out",  from: "dies_mirror",   to: "token_out",     d: "M 1078 464 L 1078 482" },
+  { id: "w_ucie_out",  from: "ucie_mesh",     to: "token_out",     d: "M 970 434 L 970 482" },
+  { id: "w_out_host",  from: "token_out",     to: "host_if",       d: "M 1134 545 L 1142 545 L 1142 63 L 808 63", dashed: true, label: "TOK_RING (MSI-X)", lx: 966, ly: 57 }
+];
+
+const FLOWS = {
+  decode: {
+    activeBlocks: ["host_if", "hbm4", "layer_fsm", "engram_agu", "moe_router", "mxu", "attn_indexer", "attn_softmax", "kv_codec", "highway_sram", "sinkhorn", "vector_sfu", "ucie_mesh", "dies_mirror", "token_out"],
+    steps: [
+      {
+        blocks: ["host_if", "layer_fsm"],
+        wires: ["w_host_fsm"],
+        text: "Prompt arrives over USB4 into the Host DMA ring. Layer Orchestrator skips Vision Prefill and launches a text decode step."
+      },
+      {
+        blocks: ["engram_agu", "moe_router", "hbm4"],
+        wires: ["w_fsm_eng", "w_fsm_moe", "w_eng_hbm", "w_hbm_eng", "w_moe_hbm"],
+        text: "Engram AGU hashes 4-token n-grams into a 40-bit HBM4 address to fetch memorized embeddings while MoE Router selects Top-K experts."
+      },
+      {
+        blocks: ["hbm4", "mxu", "attn_indexer", "attn_softmax", "kv_codec"],
+        wires: ["w_hbm_mxu", "w_eng_mxu", "w_moe_mxu", "w_mxu_idx", "w_idx_smax", "w_smax_kv", "w_kv_hbm"],
+        text: "128 gcores execute MXFP4×FP8 matmuls; Sparse Indexer picks Top-K history from 4-bit KV-FP4 cache in HBM4 for Online Softmax."
+      },
+      {
+        blocks: ["highway_sram", "sinkhorn", "vector_sfu"],
+        wires: ["w_mxu_hw", "w_smax_sfu", "w_hw_sink", "w_sink_sfu"],
+        text: "mHC Highway SRAM & 4×4 Sinkhorn mix the 4 residual streams; Vector SFU applies RMSNorm, RoPE, and clamped SwiGLU."
+      },
+      {
+        blocks: ["ucie_mesh", "dies_mirror"],
+        wires: ["w_hw_ucie", "w_sfu_ucie", "w_ucie_dies"],
+        text: "All 4 gchiplets synchronize tensor-parallel sums and find the global winning token across the 2×2 UCIe silicon interposer."
+      },
+      {
+        blocks: ["token_out", "host_if"],
+        wires: ["w_ucie_out", "w_dies_out", "w_out_host"],
+        text: "DSPark verifies & accepts 5.6 tokens/step on average, commits KV-cache, and streams tokens back to Host at 3,709 tok/s."
+      }
+    ]
+  },
+  vision: {
+    activeBlocks: ["host_if", "hbm4", "layer_fsm", "vision_unfold", "moe_router", "mxu", "attn_softmax", "highway_sram", "sinkhorn", "vector_sfu", "ucie_mesh", "dies_mirror", "token_out"],
+    steps: [
+      {
+        blocks: ["host_if", "layer_fsm"],
+        wires: ["w_host_fsm"],
+        text: "Multimodal prompt (image spans + text) arrives over USB4. Layer Orchestrator enters Phase 1: 24-layer ViT Vision Prefill."
+      },
+      {
+        blocks: ["vision_unfold", "moe_router", "hbm4"],
+        wires: ["w_fsm_vis", "w_fsm_moe", "w_moe_hbm"],
+        text: "3×3 Vision Unfold maps image patches into zero-padded neighborhoods; MoE Router switches to Vision-Language (VL) biases."
+      },
+      {
+        blocks: ["hbm4", "mxu", "attn_softmax"],
+        wires: ["w_hbm_mxu", "w_vis_mxu", "w_moe_mxu"],
+        text: "MXU runs BF16×BF16 ViT projections (76.5% utilization, 1.76 ms for 4,096 patches) with dense ViT SDPA (no sink logit)."
+      },
+      {
+        blocks: ["highway_sram", "sinkhorn", "vector_sfu"],
+        wires: ["w_mxu_hw", "w_smax_sfu", "w_hw_sink", "w_sink_sfu"],
+        text: "Vector SFU applies 2D ViT RoPE and GELU-erf while mHC Highway SRAM & Sinkhorn stabilize the residual stream."
+      },
+      {
+        blocks: ["ucie_mesh", "dies_mirror", "token_out"],
+        wires: ["w_hw_ucie", "w_sfu_ucie", "w_ucie_dies", "w_dies_out", "w_ucie_out"],
+        text: "All 4 gchiplets All-Gather encoded visual tokens over UCIe and hand them straight into the 40-layer LLM prefill."
+      }
+    ]
+  },
+  all: {
+    activeBlocks: BLOCKS.map(b => b.id),
+    steps: [
+      {
+        blocks: BLOCKS.map(b => b.id),
+        wires: WIRES.map(w => w.id),
+        text: "Showing all 15 timing-closed RTL modules across the 4-chiplet package. Click any block to inspect it and animate its outgoing paths."
+      }
+    ]
+  }
+};
+
+let currentMode = "decode";
+let currentStep = 0;
+let selectedId = null;
+let playing = true;
+let timer = null;
+
+const svgNS = "http://www.w3.org/2000/svg";
+function el(tag, attrs = {}, parent = null) {
+  const n = document.createElementNS(svgNS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+
+function renderDiagram() {
+  const blocksLayer = document.getElementById("blocks-layer");
+  const decorLayer = document.getElementById("decor-layer");
+  const wiresLayer = document.getElementById("wires-layer");
+  blocksLayer.innerHTML = "";
+  decorLayer.innerHTML = "";
+  wiresLayer.innerHTML = "";
+
+  // Render architectural blocks (TPU v7 style)
+  for (const b of BLOCKS) {
+    const c = CATS[b.cat];
+    const g = el("g", { id: "blk-" + b.id, class: "block-node" }, blocksLayer);
+
+    el("rect", {
+      class: "card",
+      x: b.x, y: b.y, width: b.w, height: b.h, rx: 8,
+      fill: c.bg, stroke: c.bd, "stroke-width": 1.35
+    }, g);
+
+    // Accent bar (left for tall HBM4 stack, top for standard blocks)
+    if (b.accentLeft) {
+      el("rect", { x: b.x, y: b.y, width: 4, height: b.h, rx: 2, fill: c.fg }, g);
+    } else {
+      el("rect", { x: b.x, y: b.y, width: b.w, height: 3.5, rx: 1.75, fill: c.fg }, g);
+    }
+
+    if (b.badge) {
+      const bdg = el("text", {
+        x: b.x + b.w - 8, y: b.y + 16,
+        "text-anchor": "end", "font-size": 9.5, "font-weight": 600,
+        fill: c.fg, class: "mono"
+      }, g);
+      bdg.textContent = b.badge;
+    }
+
+    const cx = b.x + b.w / 2;
+    const cy = b.id === "hbm4" ? b.y + 162 : (b.y + b.h / 2);
+    const titleY = b.sub2 ? cy - 10 : (b.sub ? cy - 3 : cy + 4);
+
+    const t = el("text", {
+      x: cx, y: titleY, "text-anchor": "middle",
+      "font-size": b.w < 80 ? 11.5 : 12.5, "font-weight": 650, fill: "var(--text)"
+    }, g);
+    t.textContent = b.title;
+
+    if (b.sub) {
+      const s = el("text", {
+        x: cx, y: titleY + 15, "text-anchor": "middle",
+        "font-size": 10, fill: "var(--text-muted)", class: "mono"
+      }, g);
+      s.textContent = b.sub;
+    }
+
+    if (b.sub2) {
+      const s2 = el("text", {
+        x: cx, y: titleY + 29, "text-anchor": "middle",
+        "font-size": 9.5, fill: c.fg, "font-weight": 600, class: "mono"
+      }, g);
+      s2.textContent = b.sub2;
+    }
+
+    g.addEventListener("click", () => selectBlock(b.id));
+  }
+
+  // Subtle 4-stack horizontal dividers inside the flanking HBM4 block
+  [253, 364, 475].forEach(y => {
+    el("line", {
+      x1: 36, y1: y, x2: 128, y2: y,
+      stroke: "var(--c-memory-border)", "stroke-dasharray": "3 3"
+    }, decorLayer);
+  });
+
+  // Subtle mirror die hints inside gchiplets 1-3
+  [
+    { y: 150, label: "Die 1 (32 gcores)" },
+    { y: 318, label: "Die 2 (32 gcores)" },
+    { y: 392, label: "Die 3 (32 gcores)" }
+  ].forEach(d => {
+    el("rect", {
+      x: 1032, y: d.y, width: 92, height: 50, rx: 6,
+      fill: "var(--surface)", stroke: "var(--c-compute-border)", "stroke-width": 1, opacity: 0.7
+    }, decorLayer);
+    const lbl = el("text", {
+      x: 1078, y: d.y + 29, "text-anchor": "middle",
+      "font-size": 9.5, fill: "var(--text-muted)", class: "mono"
+    }, decorLayer);
+    lbl.textContent = d.label;
+  });
+
+  // Render wires
+  for (const w of WIRES) {
+    const attrs = {
+      id: w.id, d: w.d, class: "wire", "marker-end": "url(#arr)"
+    };
+    if (w.dashed) attrs["stroke-dasharray"] = "4 3";
+    el("path", attrs, wiresLayer);
+
+    if (w.label) {
+      const lbl = el("text", {
+        id: "lbl-" + w.id, class: "wire-label",
+        x: w.lx, y: w.ly, "text-anchor": "middle"
+      }, wiresLayer);
+      lbl.textContent = w.label;
+    }
+  }
+
+  updateView();
+}
+
+function updateView() {
+  const pulseLayer = document.getElementById("pulse-layer");
+  pulseLayer.innerHTML = "";
+
+  // Mode A: A block is clicked -> highlight it, its outgoing wires (animated!), and its downstream targets
+  if (selectedId) {
+    const outWires = WIRES.filter(w => w.from === selectedId);
+    const outWireIds = new Set(outWires.map(w => w.id));
+    const targetIds = new Set(outWires.map(w => w.to));
+
+    for (const b of BLOCKS) {
+      const node = document.getElementById("blk-" + b.id);
+      const isSel = b.id === selectedId;
+      const isTarget = targetIds.has(b.id);
+      node.classList.toggle("selected", isSel);
+      node.classList.toggle("flow-active", isTarget);
+      node.classList.toggle("dimmed", !isSel && !isTarget);
+    }
+
+    for (const w of WIRES) {
+      const node = document.getElementById(w.id);
+      const lbl = document.getElementById("lbl-" + w.id);
+      const active = outWireIds.has(w.id);
+      node.classList.toggle("active", active);
+      node.classList.toggle("dimmed", !active);
+      node.setAttribute("marker-end", active ? "url(#arr-active)" : "url(#arr)");
+      if (lbl) {
+        lbl.classList.toggle("active", active);
+        lbl.classList.toggle("dimmed", !active);
+      }
+      if (active) spawnPulse(w, pulseLayer);
+    }
+
+    const selBlock = BLOCKS.find(x => x.id === selectedId);
+    document.getElementById("step-badge").textContent = "Inspecting";
+    document.getElementById("step-text").textContent =
+      `${selBlock.title}: showing ${outWires.length} outgoing data/control path${outWires.length === 1 ? "" : "s"}. Press Reset or Esc to resume flow.`;
+  } else {
+    // Mode B: Animated left-to-right token flow
+    const flow = FLOWS[currentMode];
+    const step = flow.steps[currentStep] || flow.steps[0];
+
+    for (const b of BLOCKS) {
+      const node = document.getElementById("blk-" + b.id);
+      const inMode = flow.activeBlocks.includes(b.id);
+      const inStep = step.blocks.includes(b.id);
+      node.classList.remove("selected");
+      node.classList.toggle("dimmed", !inMode || (currentMode !== "all" && !inStep));
+      node.classList.toggle("flow-active", currentMode !== "all" && inStep);
+    }
+
+    for (const w of WIRES) {
+      const node = document.getElementById(w.id);
+      const lbl = document.getElementById("lbl-" + w.id);
+      const active = currentMode !== "all" && step.wires.includes(w.id);
+      const relevant = flow.activeBlocks.includes(w.from) && flow.activeBlocks.includes(w.to);
+      node.classList.toggle("active", active);
+      node.classList.toggle("dimmed", !relevant || (currentMode !== "all" && !active));
+      node.setAttribute("marker-end", active ? "url(#arr-active)" : "url(#arr)");
+      if (lbl) {
+        lbl.classList.toggle("active", active);
+        lbl.classList.toggle("dimmed", !relevant || (currentMode !== "all" && !active));
+      }
+      if (active) spawnPulse(w, pulseLayer);
+    }
+
+    document.getElementById("step-badge").textContent =
+      currentMode === "all" ? "All Paths" : `Step ${currentStep + 1} / ${flow.steps.length}`;
+    document.getElementById("step-text").textContent = step.text;
+  }
+
+  const playBtn = document.getElementById("btn-play");
+  const navDisabled = currentMode === "all" || Boolean(selectedId);
+  playBtn.textContent = playing ? "Pause" : "Play";
+  playBtn.disabled = navDisabled;
+  document.getElementById("btn-prev").disabled = navDisabled;
+  document.getElementById("btn-next").disabled = navDisabled;
+}
+
+function spawnPulse(w, parent) {
+  const dot = el("circle", { r: 4, class: "pulse-dot" }, parent);
+  el("animateMotion", {
+    dur: w.id === "w_out_host" || w.id === "w_kv_hbm" || w.id === "w_hbm_mxu" ? "1.6s" : "1.05s",
+    repeatCount: "indefinite",
+    path: w.d
+  }, dot);
+}
+
+function renderInspector() {
+  const panel = document.getElementById("inspector");
+  if (!selectedId) {
+    panel.classList.add("empty");
+    panel.innerHTML = `
+      <div>
+        <div style="font-size: 26px; margin-bottom: 10px;">⬡</div>
+        <div style="font-weight: 600; color: var(--text); margin-bottom: 6px;">Click Any Chip Block</div>
+        <p style="font-size: 12.5px; max-width: 240px;">Select a block to inspect what it does, view its real 2nm OpenSTA timing, and animate its outgoing arrows.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const b = BLOCKS.find(x => x.id === selectedId);
+  const c = CATS[b.cat];
+  const outWires = WIRES.filter(w => w.from === selectedId);
+
+  const connHtml = outWires.length
+    ? outWires.map(w => {
+        const tgt = BLOCKS.find(x => x.id === w.to);
+        return `
+          <div class="conn-item" onclick="selectBlock('${tgt.id}')">
+            <span class="conn-target">${tgt.title}${w.label ? ` <span class="mono" style="font-size:10.5px;color:var(--text-faint)">(${w.label})</span>` : ""}</span>
+            <span class="conn-arrow">→</span>
+          </div>
+        `;
+      }).join("")
+    : `<p style="font-size:12px;">Terminal block.</p>`;
+
+  panel.classList.remove("empty");
+  panel.innerHTML = `
+    <div class="inspector-header">
+      <div>
+        <span class="cat-pill" style="background:${c.bg}; color:${c.fg}; border:1px solid ${c.bd};">${c.label}</span>
+        <h2>${b.title}</h2>
+        <div class="rtl-name mono">${b.rtl}.sv</div>
+      </div>
+      <button class="close-btn" title="Close (Esc)" onclick="resetSelection()">×</button>
+    </div>
+
+    <div>
+      <div class="sec-label">What It Does</div>
+      <p>${b.what}</p>
+    </div>
+
+    <div>
+      <div class="sec-label">Dataflow</div>
+      <div class="io-box">
+        <div class="io-row"><span class="io-key">IN</span><span>${b.inp}</span></div>
+        <div class="io-row"><span class="io-key">OUT</span><span>${b.out}</span></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-label">Outgoing Paths (Lit Up)</div>
+      <div class="conn-list">${connHtml}</div>
+    </div>
+
+    <div>
+      <div class="sec-label">Real GT2N 2nm Silicon (OpenSTA)</div>
+      <div class="stat-grid">
+        <div class="stat-card"><div class="k">Achieved Fmax</div><div class="v good mono">${b.fmax}</div></div>
+        <div class="stat-card"><div class="k">Setup WNS</div><div class="v good mono">${b.wns}</div></div>
+        <div class="stat-card"><div class="k">Cell Area</div><div class="v mono">${b.area}</div></div>
+        <div class="stat-card"><div class="k">Target Clock</div><div class="v mono">1.50 GHz</div></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-label">How It Closes 1.5 GHz</div>
+      <p>${b.pipe}</p>
+    </div>
+  `;
+}
+
+function selectBlock(id) {
+  selectedId = (selectedId === id) ? null : id;
+  renderInspector();
+  updateView();
+  restartTimer();
+}
+
+function resetSelection() {
+  selectedId = null;
+  renderInspector();
+  updateView();
+  restartTimer();
+}
+
+function setMode(mode) {
+  currentMode = mode;
+  currentStep = 0;
+  selectedId = null;
+  ["decode", "vision", "all"].forEach(m => {
+    document.getElementById("mode-" + m).classList.toggle("active", m === mode);
+  });
+  renderInspector();
+  updateView();
+  restartTimer();
+}
+
+function stepFlow(delta) {
+  const len = FLOWS[currentMode].steps.length;
+  currentStep = (currentStep + delta + len) % len;
+  updateView();
+  restartTimer();
+}
+
+function togglePlay() {
+  playing = !playing;
+  updateView();
+  restartTimer();
+}
+
+function restartTimer() {
+  if (timer) clearInterval(timer);
+  if (playing && currentMode !== "all" && !selectedId) {
+    timer = setInterval(() => {
+      const len = FLOWS[currentMode].steps.length;
+      currentStep = (currentStep + 1) % len;
+      updateView();
+    }, 3200);
+  }
+}
+
+function toggleTheme() {
+  const root = document.documentElement;
+  const isDark = root.getAttribute("data-theme") === "dark";
+  root.setAttribute("data-theme", isDark ? "light" : "dark");
+  document.getElementById("btn-theme").textContent = isDark ? "Dark" : "Light";
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") resetSelection();
+});
+
+renderDiagram();
+renderInspector();
+restartTimer();
+</script>
+</body>
+</html>
